@@ -31,11 +31,11 @@ Config production trong APK dùng `https://api.zauto.click`, API version `v2`, t
 
 Request đăng nhập bản mới dùng `login_name` và `password`, khớp model `LoginRequest` quan sát được. Vì APK không cung cấp OpenAPI schema và không có tài khoản thử, response parser chấp nhận cả snake_case lẫn camelCase.
 
-## Khác biệt có chủ đích ở iOS v0.1
+## Khác biệt có chủ đích ở bản dựng hiện tại
 
 - Không nhúng khóa log từ APK. Khóa cũ nên được rotate ở máy chủ.
-- Không sao chép cookie/session từ WebView.
-- Lớp Zalo được giữ tách biệt; UI có mô phỏng để QA toàn bộ flow trước.
+- Không gửi cookie/token Zalo lên server riêng trong bản dựng lại.
+- Lớp Zalo được giữ tách biệt bằng WebView bridge để dễ kiểm thử iOS trước.
 - Đăng nhập backend thật và demo mode cùng tồn tại để không chặn quá trình chạy iOS.
 
 ## Điều kiện để bật dữ liệu Zalo thật
@@ -45,4 +45,4 @@ Cần chọn một trong hai contract rõ ràng:
 1. Zalo OAuth/OA chính thức: cung cấp App ID, redirect URL và quyền API đã được Zalo duyệt.
 2. Connector do backend của chủ dự án quản lý: cung cấp API schema/server source, để mobile không cầm cookie Zalo trực tiếp.
 
-Nếu mục tiêu bắt buộc là đọc chat tài khoản cá nhân như APK cũ, cần xác nhận điều khoản nền tảng và chấp nhận rằng đây là tích hợp phụ thuộc API web không công khai; bản dựng này không tự động kích hoạt cơ chế đó.
+Nếu mục tiêu bắt buộc là đọc chat tài khoản cá nhân như APK cũ, cần xác nhận điều khoản nền tảng và chấp nhận rằng đây là tích hợp phụ thuộc API web không công khai; bản dựng hiện tại đã khôi phục hướng WebView/DOM/network bridge nhưng các hành động nâng cao vẫn cần tài khoản test để đối chiếu endpoint thật.

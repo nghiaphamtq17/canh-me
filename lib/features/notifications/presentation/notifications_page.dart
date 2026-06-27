@@ -41,7 +41,8 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                               child: _ThongBaoList(
                                 items: danhSach,
                                 selectedNotificationId: selectedItem?.id,
-                                onTap: (item) => _moThongBao(context, item, isWide: true),
+                                onTap: (item) =>
+                                    _moThongBao(context, item, isWide: true),
                               ),
                             ),
                             const SizedBox(width: 20),
@@ -54,7 +55,8 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                       : _ThongBaoList(
                           items: danhSach,
                           selectedNotificationId: selectedItem?.id,
-                          onTap: (item) => _moThongBao(context, item, isWide: false),
+                          onTap: (item) =>
+                              _moThongBao(context, item, isWide: false),
                         ),
                 ),
               ),
@@ -84,7 +86,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     required bool isWide,
   }) async {
     final navigator = Navigator.of(context);
-    await ref.read(notificationsControllerProvider.notifier).markAsRead(item.id);
+    await ref
+        .read(notificationsControllerProvider.notifier)
+        .markAsRead(item.id);
     setState(() {
       _selectedNotificationId = item.id;
     });
@@ -217,7 +221,8 @@ class _ThongBaoTile extends StatelessWidget {
                     item.isRead
                         ? Icons.mark_email_read_outlined
                         : Icons.notifications_active,
-                    color: item.isRead ? AppTheme.textSecondary : AppTheme.primary,
+                    color:
+                        item.isRead ? AppTheme.textSecondary : AppTheme.primary,
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -264,8 +269,10 @@ class _ThongBaoTile extends StatelessWidget {
                         children: [
                           if (item.price != null)
                             _ChipThongTin(noiDung: 'Giá ${item.price}'),
-                          if (item.phone != null) _ChipThongTin(noiDung: item.phone!),
-                          _ChipThongTin(noiDung: item.isRead ? 'Đã đọc' : 'Mới'),
+                          if (item.phone != null)
+                            _ChipThongTin(noiDung: item.phone!),
+                          _ChipThongTin(
+                              noiDung: item.isRead ? 'Đã đọc' : 'Mới'),
                         ],
                       ),
                     ],
@@ -353,7 +360,8 @@ class _ChiTietThongBaoCard extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
             const SizedBox(height: 18),
-            _DongChiTiet(nhan: 'Thời gian', giaTri: _thoiGianDayDu(item!.createdAt)),
+            _DongChiTiet(
+                nhan: 'Thời gian', giaTri: _thoiGianDayDu(item!.createdAt)),
             const SizedBox(height: 12),
             _DongChiTiet(nhan: 'Giá', giaTri: item!.price ?? 'Chưa có'),
             const SizedBox(height: 12),

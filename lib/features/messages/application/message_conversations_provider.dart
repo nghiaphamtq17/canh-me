@@ -145,7 +145,7 @@ List<Conversation> _mergeConversations({
 bool _isFallbackConversation(Conversation item) {
   final title = _normalize(item.title);
   final lastMessage = _normalize(item.lastMessage);
-  if (title.isEmpty || lastMessage.isEmpty) return false;
+  if (title.isEmpty) return false;
 
   const blockedTitles = [
     'zalo',
@@ -171,6 +171,7 @@ bool _isFallbackConversation(Conversation item) {
 
   if (blockedTitles.contains(title)) return false;
   if (title.startsWith('zalo -')) return false;
+  if (lastMessage.isEmpty) return true;
   return !blockedFragments.any(lastMessage.contains);
 }
 

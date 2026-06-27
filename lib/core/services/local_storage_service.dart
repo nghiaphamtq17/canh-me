@@ -105,4 +105,31 @@ class LocalStorageService {
       await _database.session.put(key, value);
     }
   }
+
+  List<Map<String, dynamic>> getKeywordTemplates() {
+    final raw = _database.settings.get(_database.userKey('keywordTemplates'));
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map(Map<String, dynamic>.from).toList();
+  }
+
+  Future<void> setKeywordTemplates(List<Map<String, dynamic>> templates) =>
+      _database.settings.put(
+        _database.userKey('keywordTemplates'),
+        templates,
+      );
+
+  List<Map<String, dynamic>> getZaloActionLogs() {
+    final raw = _database.zaloActionLogs.get(
+      _database.userKey('items'),
+      defaultValue: <dynamic>[],
+    );
+    if (raw is! List) return const [];
+    return raw.whereType<Map>().map(Map<String, dynamic>.from).toList();
+  }
+
+  Future<void> setZaloActionLogs(List<Map<String, dynamic>> logs) =>
+      _database.zaloActionLogs.put(
+        _database.userKey('items'),
+        logs,
+      );
 }

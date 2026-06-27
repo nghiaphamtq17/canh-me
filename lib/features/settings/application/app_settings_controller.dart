@@ -33,6 +33,7 @@ class AppSettingsController extends Notifier<AppSettings> {
     bool? showPhoneMessage,
     bool? enableNotificationFilter,
     bool? readTripNotification,
+    bool? autoAcceptMatchedTrip,
   }) async {
     await _luu(
       state.copyWith(
@@ -42,6 +43,7 @@ class AppSettingsController extends Notifier<AppSettings> {
         showPhoneMessage: showPhoneMessage,
         enableNotificationFilter: enableNotificationFilter,
         readTripNotification: readTripNotification,
+        autoAcceptMatchedTrip: autoAcceptMatchedTrip,
       ),
     );
   }
@@ -60,6 +62,18 @@ class AppSettingsController extends Notifier<AppSettings> {
 
   Future<void> capNhatTuKhoaLoaiTru(List<String> values) async {
     await _luu(state.copyWith(excludeKeywords: values));
+  }
+
+  Future<void> applyKeywords({
+    required List<String> include,
+    required List<String> exclude,
+  }) async {
+    await _luu(
+      state.copyWith(
+        includeKeywords: List<String>.from(include),
+        excludeKeywords: List<String>.from(exclude),
+      ),
+    );
   }
 
   Future<void> _luu(AppSettings nextState) async {

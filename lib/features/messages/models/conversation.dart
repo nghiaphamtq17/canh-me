@@ -57,7 +57,7 @@ class Conversation {
       lastMessage: map['lastMessage']?.toString() ?? '',
       lastMessageAt:
           DateTime.tryParse(map['lastMessageAt']?.toString() ?? '') ??
-          DateTime.now(),
+              DateTime.now(),
       unreadCount: map['unreadCount'] as int? ?? 0,
       isNotifying: map['isNotifying'] as bool? ?? false,
     );

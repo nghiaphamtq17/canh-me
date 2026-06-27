@@ -14,6 +14,14 @@ final accountControllerProvider =
 class AccountController extends Notifier<AppSession> {
   late final LocalStorageService _storage;
 
+  bool _hasUsableZaloCredentials(Map<String, dynamic> session) {
+    final credentials = session['credentials'];
+    if (credentials is! Map) return false;
+    final imei = credentials['imei']?.toString() ?? '';
+    final secretKey = credentials['secretKey']?.toString() ?? '';
+    return imei.isNotEmpty && secretKey.isNotEmpty;
+  }
+
   @override
   AppSession build() {
     _storage = ref.read(localStorageServiceProvider);
@@ -30,6 +38,8 @@ class AccountController extends Notifier<AppSession> {
       zaloConnected: zalo['connected'] == true,
       zaloDisplayName: zalo['displayName']?.toString(),
       zaloAvatarUrl: zalo['avatarUrl']?.toString(),
+      zaloChatUid: zalo['chatUid']?.toString(),
+      zaloCredentialsReady: _hasUsableZaloCredentials(zalo),
       localUserKey: _storage.activeUserKey,
     );
   }
@@ -47,6 +57,8 @@ class AccountController extends Notifier<AppSession> {
       zaloConnected: state.zaloConnected,
       zaloDisplayName: state.zaloDisplayName,
       zaloAvatarUrl: state.zaloAvatarUrl,
+      zaloChatUid: state.zaloChatUid,
+      zaloCredentialsReady: state.zaloCredentialsReady,
       localUserKey: _storage.activeUserKey,
     );
   }
@@ -81,21 +93,41 @@ class AccountController extends Notifier<AppSession> {
     required bool connected,
     String? displayName,
     String? avatarUrl,
+    String? chatUid,
+    bool credentialsReady = false,
+    Map<String, dynamic>? credentialPayload,
   }) async {
+    final previous = _storage.getZaloSession();
+    final nextDisplayName =
+        displayName ?? previous['displayName']?.toString() ?? '';
+    final nextAvatarUrl = avatarUrl ?? previous['avatarUrl']?.toString() ?? '';
+    final nextChatUid = chatUid ?? previous['chatUid']?.toString() ?? '';
+    final nextCredentialPayload =
+        credentialsReady ? credentialPayload ?? previous['credentials'] : null;
+    final nextCredentialsReady = nextCredentialPayload is Map &&
+        _hasUsableZaloCredentials({
+          'credentials': nextCredentialPayload,
+        });
     await _storage.setZaloSession(
       connected
           ? {
               'connected': true,
-              'displayName': displayName ?? '',
-              'avatarUrl': avatarUrl ?? '',
+              'displayName': nextDisplayName,
+              'avatarUrl': nextAvatarUrl,
+              'chatUid': nextChatUid,
+              'credentialsReady': nextCredentialsReady,
+              if (nextCredentialPayload is Map)
+                'credentials': Map<String, dynamic>.from(nextCredentialPayload),
               'connectedAt': DateTime.now().toIso8601String(),
             }
           : null,
     );
     state = state.copyWith(
       zaloConnected: connected,
-      zaloDisplayName: displayName,
-      zaloAvatarUrl: avatarUrl,
+      zaloDisplayName: nextDisplayName,
+      zaloAvatarUrl: nextAvatarUrl,
+      zaloChatUid: nextChatUid,
+      zaloCredentialsReady: connected && nextCredentialsReady,
     );
   }
 
@@ -105,6 +137,8 @@ class AccountController extends Notifier<AppSession> {
       accessToken: _storage.getAccessToken(),
       refreshToken: _storage.getRefreshToken(),
       zaloConnected: _storage.getZaloSession()['connected'] == true,
+      zaloCredentialsReady:
+          _hasUsableZaloCredentials(_storage.getZaloSession()),
       localUserKey: _storage.activeUserKey,
     );
     ref.invalidate(appSettingsControllerProvider);

@@ -1,4 +1,4 @@
-name: zauto_pro_v2
+name: zauto_pro
 description: Android-first Flutter client for ZAuto Pro V2.
 publish_to: "none"
 version: 0.1.0+1
@@ -28,3 +28,26 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/audio/notification.mp3
+    - assets/audio/zauto_pro.mp3
+    - assets/sounds/
+    - assets/icons/
+    - assets/icons/settings/
+    - assets/images/app_logo.png
+    - assets/images/auth/
+    - assets/images/home/
+    - assets/images/splash/
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Light.ttf
+          weight: 300
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

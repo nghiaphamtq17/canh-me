@@ -1,4 +1,4 @@
-package com.example.zauto_pro_v2
+package com.zerocorp.zauto
 
 import android.app.Notification
 import android.os.Bundle

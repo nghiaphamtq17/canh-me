@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/adaptive_layout.dart';
 import '../../../app/theme.dart';
 import '../application/conversation_messages_controller.dart';
+import '../application/conversations_controller.dart';
 import '../application/message_conversations_provider.dart';
 import '../models/conversation.dart';
 import '../models/conversation_message.dart';
+import '../../zalo_bridge/zalo_web_command_bus.dart';
 
 class MessagesPage extends ConsumerStatefulWidget {
   const MessagesPage({super.key});
@@ -129,6 +131,7 @@ class _MessagesPageState extends ConsumerState<MessagesPage> {
             ),
           );
         },
+        onToggleNotifying: _setNotifying,
       );
     }
 
@@ -145,6 +148,7 @@ class _MessagesPageState extends ConsumerState<MessagesPage> {
                 _hoiThoaiDangChon = conversation;
               });
             },
+            onToggleNotifying: _setNotifying,
           ),
         ),
         const SizedBox(width: 20),
@@ -194,6 +198,12 @@ class _MessagesPageState extends ConsumerState<MessagesPage> {
       return khopTab && khopTuKhoa && khopBoLoc;
     }).toList()
       ..sort((a, b) => b.lastMessageAt.compareTo(a.lastMessageAt));
+  }
+
+  void _setNotifying(Conversation conversation, bool value) {
+    ref
+        .read(conversationsControllerProvider.notifier)
+        .setNotifying(conversation.id, value);
   }
 }
 
@@ -344,11 +354,13 @@ class _ConversationList extends StatelessWidget {
     required this.conversations,
     required this.selectedConversationId,
     required this.onTap,
+    required this.onToggleNotifying,
   });
 
   final List<Conversation> conversations;
   final String? selectedConversationId;
   final ValueChanged<Conversation> onTap;
+  final void Function(Conversation conversation, bool value) onToggleNotifying;
 
   @override
   Widget build(BuildContext context) {
@@ -370,6 +382,7 @@ class _ConversationList extends StatelessWidget {
           conversation: conversation,
           isSelected: conversation.id == selectedConversationId,
           onTap: () => onTap(conversation),
+          onToggleNotifying: (value) => onToggleNotifying(conversation, value),
         );
       },
     );
@@ -381,11 +394,13 @@ class _ConversationTile extends StatelessWidget {
     required this.conversation,
     required this.isSelected,
     required this.onTap,
+    required this.onToggleNotifying,
   });
 
   final Conversation conversation;
   final bool isSelected;
   final VoidCallback onTap;
+  final ValueChanged<bool> onToggleNotifying;
 
   @override
   Widget build(BuildContext context) {
@@ -467,7 +482,15 @@ class _ConversationTile extends StatelessWidget {
                               ),
                             ),
                           const Spacer(),
-                          if (conversation.unreadCount > 0)
+                          Switch.adaptive(
+                            value: conversation.isNotifying,
+                            activeThumbColor: AppTheme.primary,
+                            activeTrackColor:
+                                AppTheme.primary.withValues(alpha: 0.35),
+                            onChanged: onToggleNotifying,
+                          ),
+                          if (conversation.unreadCount > 0) ...[
+                            const SizedBox(width: 8),
                             Container(
                               constraints: const BoxConstraints(minWidth: 24),
                               padding: const EdgeInsets.symmetric(
@@ -488,6 +511,7 @@ class _ConversationTile extends StatelessWidget {
                                 ),
                               ),
                             ),
+                          ],
                         ],
                       ),
                     ],
@@ -608,6 +632,8 @@ class _ConversationDetailCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 20),
+            _ConversationActionPanel(conversation: conversation),
+            const SizedBox(height: 20),
             Text(
               'Danh sách tin nhắn',
               style: Theme.of(context).textTheme.titleMedium,
@@ -648,6 +674,195 @@ class _ConversationDetailCard extends ConsumerWidget {
     final hour = value.hour.toString().padLeft(2, '0');
     final minute = value.minute.toString().padLeft(2, '0');
     return '$hour:$minute - $day/$month/$year';
+  }
+}
+
+class _ConversationActionPanel extends ConsumerStatefulWidget {
+  const _ConversationActionPanel({
+    required this.conversation,
+  });
+
+  final Conversation conversation;
+
+  @override
+  ConsumerState<_ConversationActionPanel> createState() =>
+      _ConversationActionPanelState();
+}
+
+class _ConversationActionPanelState
+    extends ConsumerState<_ConversationActionPanel> {
+  final TextEditingController _replyController = TextEditingController();
+  bool _isBusy = false;
+
+  @override
+  void dispose() {
+    _replyController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bus = ref.watch(zaloWebCommandBusProvider);
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.bolt_rounded, color: AppTheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Thao tác Zalo Web',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              _BridgeStatusPill(isReady: bus.isReady),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Các nút này điều khiển WebView Zalo đang đăng nhập. Nếu chưa chạy, mở tab Zalo Web và quét QR trước.',
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _isBusy ? null : _openConversation,
+                icon: const Icon(Icons.open_in_browser_rounded),
+                label: const Text('Mở hội thoại'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _isBusy ? null : _acceptVisibleRequest,
+                icon: const Icon(Icons.task_alt_rounded),
+                label: const Text('Nhận/đồng ý'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _replyController,
+            minLines: 1,
+            maxLines: 4,
+            enabled: !_isBusy,
+            onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+            decoration: InputDecoration(
+              hintText: 'Nhập tin phản hồi để gửi vào hội thoại đang mở',
+              suffixIcon: IconButton(
+                onPressed: _isBusy ? null : _sendReply,
+                icon: _isBusy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send_rounded),
+              ),
+            ),
+            onSubmitted: (_) => _sendReply(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openConversation() async {
+    await _runCommand(
+      () => ref
+          .read(zaloWebCommandBusProvider)
+          .openConversation(widget.conversation.title),
+    );
+  }
+
+  Future<void> _acceptVisibleRequest() async {
+    await _runCommand(
+      () => ref
+          .read(zaloWebCommandBusProvider)
+          .acceptVisibleRequest(conversationTitle: widget.conversation.title),
+    );
+  }
+
+  Future<void> _sendReply() async {
+    final text = _replyController.text.trim();
+    if (text.isEmpty) {
+      _showSnack('Hãy nhập nội dung cần gửi.');
+      return;
+    }
+
+    final result = await _runCommand(
+      () => ref.read(zaloWebCommandBusProvider).sendText(
+            conversationTitle: widget.conversation.title,
+            text: text,
+          ),
+    );
+
+    if (result?.success == true) {
+      _replyController.clear();
+    }
+  }
+
+  Future<ZaloWebCommandResult?> _runCommand(
+    Future<ZaloWebCommandResult> Function() action,
+  ) async {
+    if (_isBusy) return null;
+    setState(() => _isBusy = true);
+    try {
+      final result = await action();
+      _showSnack(result.message, isError: !result.success);
+      return result;
+    } finally {
+      if (mounted) {
+        setState(() => _isBusy = false);
+      }
+    }
+  }
+
+  void _showSnack(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red.shade700 : null,
+      ),
+    );
+  }
+}
+
+class _BridgeStatusPill extends StatelessWidget {
+  const _BridgeStatusPill({
+    required this.isReady,
+  });
+
+  final bool isReady;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: (isReady ? Colors.green : Colors.orange).withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        isReady ? 'WebView sẵn sàng' : 'Cần mở Zalo Web',
+        style: TextStyle(
+          color: isReady ? Colors.greenAccent : Colors.orangeAccent,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 }
 

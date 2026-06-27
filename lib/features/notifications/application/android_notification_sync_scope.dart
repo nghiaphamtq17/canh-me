@@ -10,8 +10,11 @@ import '../../messages/application/conversations_controller.dart';
 import '../../messages/models/conversation.dart';
 import '../../messages/models/conversation_message.dart';
 import '../../settings/application/app_settings_controller.dart';
+import '../../settings/models/app_settings.dart';
+import '../../zalo_bridge/application/zalo_action_log_controller.dart';
 import '../../zalo_bridge/filter_engine.dart';
 import '../../zalo_bridge/trip_parser.dart';
+import '../../zalo_bridge/zalo_web_command_bus.dart';
 import '../models/trip_notification.dart';
 import '../notification_engine.dart';
 import 'notifications_controller.dart';
@@ -128,6 +131,32 @@ class _AndroidNotificationSyncScopeState
         );
     await _notificationEngine.processMatchedNotification(
         notification, settings);
+    await _maybeAutoAccept(notification, settings);
+  }
+
+  Future<void> _maybeAutoAccept(
+    TripNotification notification,
+    AppSettings settings,
+  ) async {
+    if (!settings.autoAcceptMatchedTrip) return;
+
+    final result = await ref
+        .read(zaloWebCommandBusProvider)
+        .acceptVisibleRequest(
+            conversationTitle: notification.conversationTitle);
+
+    await ref.read(zaloActionLogControllerProvider.notifier).add(
+          conversationTitle: notification.conversationTitle,
+          action: 'auto_accept_android_notification',
+          message: result.message,
+          success: result.success,
+        );
+
+    if (result.success) {
+      await ref
+          .read(notificationsControllerProvider.notifier)
+          .markAsRead(notification.id);
+    }
   }
 
   String _resolveConversationTitle(dynamic payload) {

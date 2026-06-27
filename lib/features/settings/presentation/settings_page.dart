@@ -6,8 +6,11 @@ import '../../../app/adaptive_layout.dart';
 import '../../../app/theme.dart';
 import '../../../core/utils/validators.dart';
 import '../../account/application/account_controller.dart';
+import '../../zalo_bridge/application/zalo_action_log_controller.dart';
+import '../../zalo_bridge/models/zalo_action_log.dart';
 import '../application/app_settings_controller.dart';
 import '../models/app_settings.dart';
+import 'keyword_templates_page.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -84,16 +87,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               .capNhatTuKhoaLoaiTru(_tachTuKhoa(value));
         },
       ),
+      const _KeywordTemplatesCard(),
     ];
     final rightColumn = [
       _ThanhTruotCard(settings: settings, ref: ref),
+      const _ZaloActionLogCard(),
       _XemTruocCard(
         fontSize: settings.notificationFontSize,
         onClearSession: () async {
           final messenger = ScaffoldMessenger.of(context);
           await ref
               .read(accountControllerProvider.notifier)
-              .updateAccessToken(null);
+              .updateZaloConnection(connected: false);
           if (!mounted) return;
           messenger.showSnackBar(
             const SnackBar(content: Text('Đã xóa phiên cục bộ')),
@@ -131,6 +136,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         .where((item) => item.isNotEmpty)
         .toList();
   }
+}
+
+class _KeywordTemplatesCard extends StatelessWidget {
+  const _KeywordTemplatesCard();
+
+  @override
+  Widget build(BuildContext context) => Card(
+        child: ListTile(
+          contentPadding: const EdgeInsets.all(18),
+          leading: const Icon(Icons.bookmarks_outlined),
+          title: const Text('Mẫu từ khóa'),
+          subtitle: const Text('Lưu, chọn và áp dụng nhanh bộ lọc'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const KeywordTemplatesPage()),
+          ),
+        ),
+      );
 }
 
 class _AndroidThongBaoCard extends ConsumerStatefulWidget {
@@ -350,6 +373,16 @@ class _CongTacCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             _SwitchDong(
+              tieuDe: 'Tự nhận tin khớp bộ lọc',
+              giaTri: settings.autoAcceptMatchedTrip,
+              onChanged: (value) {
+                ref.read(appSettingsControllerProvider.notifier).capNhatCongTac(
+                      autoAcceptMatchedTrip: value,
+                    );
+              },
+            ),
+            const SizedBox(height: 8),
+            _SwitchDong(
               tieuDe: 'Chế độ tối',
               giaTri: settings.darkMode,
               onChanged: (value) {
@@ -514,6 +547,125 @@ class _XemTruocCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _ZaloActionLogCard extends ConsumerWidget {
+  const _ZaloActionLogCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final logs = ref.watch(zaloActionLogControllerProvider);
+    final recentLogs = logs.take(6).toList();
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Lịch sử tự nhận',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                if (logs.isNotEmpty)
+                  TextButton(
+                    onPressed: () => ref
+                        .read(zaloActionLogControllerProvider.notifier)
+                        .clearAll(),
+                    child: const Text('Xóa'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Ghi lại mỗi lần app thử nhận/đồng ý qua Zalo Web.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 14),
+            if (recentLogs.isEmpty)
+              const Text(
+                'Chưa có thao tác nào.',
+                style: TextStyle(color: AppTheme.textSecondary),
+              )
+            else
+              Column(
+                children: [
+                  for (final item in recentLogs) ...[
+                    _ZaloActionLogTile(item: item),
+                    if (item != recentLogs.last) const Divider(height: 18),
+                  ],
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ZaloActionLogTile extends StatelessWidget {
+  const _ZaloActionLogTile({
+    required this.item,
+  });
+
+  final ZaloActionLog item;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(
+          item.success ? Icons.check_circle_rounded : Icons.error_rounded,
+          color: item.success ? Colors.greenAccent : Colors.orangeAccent,
+          size: 20,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.conversationTitle.isEmpty
+                    ? item.action
+                    : item.conversationTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                item.message,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 3),
+              Text(
+                _formatDateTime(item.createdAt),
+                style: const TextStyle(
+                  color: AppTheme.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatDateTime(DateTime value) {
+    final day = value.day.toString().padLeft(2, '0');
+    final month = value.month.toString().padLeft(2, '0');
+    final hour = value.hour.toString().padLeft(2, '0');
+    final minute = value.minute.toString().padLeft(2, '0');
+    return '$hour:$minute $day/$month';
   }
 }
 

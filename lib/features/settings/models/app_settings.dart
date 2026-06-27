@@ -6,6 +6,7 @@ class AppSettings {
     required this.showPhoneMessage,
     required this.enableNotificationFilter,
     required this.readTripNotification,
+    required this.autoAcceptMatchedTrip,
     required this.ttsSpeed,
     required this.notificationFontSize,
     required this.includeKeywords,
@@ -20,6 +21,7 @@ class AppSettings {
   final bool showPhoneMessage;
   final bool enableNotificationFilter;
   final bool readTripNotification;
+  final bool autoAcceptMatchedTrip;
   final double ttsSpeed;
   final double notificationFontSize;
   final List<String> includeKeywords;
@@ -35,6 +37,7 @@ class AppSettings {
       showPhoneMessage: true,
       enableNotificationFilter: true,
       readTripNotification: true,
+      autoAcceptMatchedTrip: false,
       ttsSpeed: 1.0,
       notificationFontSize: 16,
       includeKeywords: ['sân bay', 'đi ngay', 'quận 1'],
@@ -51,6 +54,7 @@ class AppSettings {
     bool? showPhoneMessage,
     bool? enableNotificationFilter,
     bool? readTripNotification,
+    bool? autoAcceptMatchedTrip,
     double? ttsSpeed,
     double? notificationFontSize,
     List<String>? includeKeywords,
@@ -63,8 +67,11 @@ class AppSettings {
       filterDuplicate: filterDuplicate ?? this.filterDuplicate,
       showImage: showImage ?? this.showImage,
       showPhoneMessage: showPhoneMessage ?? this.showPhoneMessage,
-      enableNotificationFilter: enableNotificationFilter ?? this.enableNotificationFilter,
+      enableNotificationFilter:
+          enableNotificationFilter ?? this.enableNotificationFilter,
       readTripNotification: readTripNotification ?? this.readTripNotification,
+      autoAcceptMatchedTrip:
+          autoAcceptMatchedTrip ?? this.autoAcceptMatchedTrip,
       ttsSpeed: ttsSpeed ?? this.ttsSpeed,
       notificationFontSize: notificationFontSize ?? this.notificationFontSize,
       includeKeywords: includeKeywords ?? this.includeKeywords,
@@ -82,6 +89,7 @@ class AppSettings {
       'showPhoneMessage': showPhoneMessage,
       'enableNotificationFilter': enableNotificationFilter,
       'readTripNotification': readTripNotification,
+      'autoAcceptMatchedTrip': autoAcceptMatchedTrip,
       'ttsSpeed': ttsSpeed,
       'notificationFontSize': notificationFontSize,
       'includeKeywords': includeKeywords,
@@ -103,18 +111,24 @@ class AppSettings {
 
     return AppSettings(
       playSound: map['playSound'] as bool? ?? macDinh.playSound,
-      filterDuplicate: map['filterDuplicate'] as bool? ?? macDinh.filterDuplicate,
+      filterDuplicate:
+          map['filterDuplicate'] as bool? ?? macDinh.filterDuplicate,
       showImage: map['showImage'] as bool? ?? macDinh.showImage,
-      showPhoneMessage: map['showPhoneMessage'] as bool? ?? macDinh.showPhoneMessage,
-      enableNotificationFilter:
-          map['enableNotificationFilter'] as bool? ?? macDinh.enableNotificationFilter,
+      showPhoneMessage:
+          map['showPhoneMessage'] as bool? ?? macDinh.showPhoneMessage,
+      enableNotificationFilter: map['enableNotificationFilter'] as bool? ??
+          macDinh.enableNotificationFilter,
       readTripNotification:
           map['readTripNotification'] as bool? ?? macDinh.readTripNotification,
+      autoAcceptMatchedTrip: map['autoAcceptMatchedTrip'] as bool? ??
+          macDinh.autoAcceptMatchedTrip,
       ttsSpeed: (map['ttsSpeed'] as num?)?.toDouble() ?? macDinh.ttsSpeed,
-      notificationFontSize:
-          (map['notificationFontSize'] as num?)?.toDouble() ?? macDinh.notificationFontSize,
-      includeKeywords: toStringList(map['includeKeywords'], macDinh.includeKeywords),
-      excludeKeywords: toStringList(map['excludeKeywords'], macDinh.excludeKeywords),
+      notificationFontSize: (map['notificationFontSize'] as num?)?.toDouble() ??
+          macDinh.notificationFontSize,
+      includeKeywords:
+          toStringList(map['includeKeywords'], macDinh.includeKeywords),
+      excludeKeywords:
+          toStringList(map['excludeKeywords'], macDinh.excludeKeywords),
       workspaceUrl: map['workspaceUrl'] as String? ?? macDinh.workspaceUrl,
       darkMode: map['darkMode'] as bool? ?? macDinh.darkMode,
     );

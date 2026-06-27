@@ -1,5 +1,6 @@
-import 'dart:convert';
 import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -7,22 +8,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../app/theme.dart';
-import '../messages/application/conversation_messages_controller.dart';
-import '../messages/application/conversations_controller.dart';
-import '../messages/models/conversation_message.dart';
-import '../messages/models/conversation.dart';
-import '../notifications/application/notifications_controller.dart';
-import '../notifications/notification_engine.dart';
-import '../notifications/models/trip_notification.dart';
-import '../settings/application/app_settings_controller.dart';
-import '../settings/models/app_settings.dart';
 import '../account/application/account_controller.dart';
-import 'filter_engine.dart';
 import 'injected_script.dart';
-import 'zalo_bridge_service.dart';
+import 'zalo_sync_handler.dart';
+import 'zalo_web_command_bus.dart';
 
 class ZaloWebViewPage extends ConsumerStatefulWidget {
-  const ZaloWebViewPage({super.key});
+  const ZaloWebViewPage({
+    super.key,
+    this.onClose,
+  });
+
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<ZaloWebViewPage> createState() => _ZaloWebViewPageState();
@@ -31,1440 +28,1911 @@ class ZaloWebViewPage extends ConsumerStatefulWidget {
 class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
   static const String _desktopUserAgent =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
-      'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15';
+      'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
   static const String _zaloLoginUrl =
       'https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me%2F';
-  static const String _zaloChatUrl = 'https://chat.zalo.me/';
-
-  final ZaloBridgeService _bridgeService = ZaloBridgeService();
-  final FilterEngine _filterEngine = FilterEngine();
-  final NotificationEngine _notificationEngine = NotificationEngine();
-  final List<TripNotification> _notifications = [];
+  static const bool _showQrDebug = false;
 
   InAppWebViewController? _controller;
-  Timer? _backgroundSyncTimer;
-  double _progress = 0;
-  bool _bridgeInstalled = false;
-  bool _isSyncingBridgeData = false;
-  String _statusMessage = 'Đang mở Zalo Web.';
+  Timer? _countdownTimer;
+  late final ZaloWebCommandBus _commandBus;
+  int _loginAttempt = 0;
+  late final String _initialLoginUrl;
+  int _secondsLeft = 179;
+  String _statusMessage = 'Đang tạo mã QR đăng nhập Zalo.';
   String? _currentUrl;
   String? _lastError;
+  String? _debugMessage;
   String? _qrDataUrl;
   String? _qrImageUrl;
-  String? _qrSourceType;
-  DateTime? _qrCapturedAt;
-  bool _qrExpired = false;
+  String? _zaloDisplayName;
+  String? _zaloAvatarUrl;
+  String? _zaloChatUid;
+  Map<String, dynamic>? _zaloCredentialPayload;
   bool _qrScanned = false;
-  String? _qrScanUsername;
-  String? _qrScanAvatarUrl;
+  bool _loggedIn = false;
+  bool _finishingLogin = false;
+  bool _zaloConnectionSaved = false;
+  bool _closeScheduled = false;
 
-  bool get _isChatPage => _hostOf(_currentUrl) == 'chat.zalo.me';
+  bool get _isChatPage =>
+      Uri.tryParse(_currentUrl ?? '')?.host == 'chat.zalo.me';
+
+  @override
+  void initState() {
+    super.initState();
+    _initialLoginUrl = _freshLoginUrl();
+    _commandBus = ref.read(zaloWebCommandBusProvider);
+    _commandBus.attach(_executeZaloWebCommand);
+    _startCountdown();
+  }
 
   @override
   void dispose() {
-    _backgroundSyncTimer?.cancel();
+    _countdownTimer?.cancel();
+    _commandBus.detach(_executeZaloWebCommand);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Zalo Web'),
-        actions: [
-          IconButton(
-            onPressed: () => _controller?.reload(),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _StepLine(
-                  so: '1',
-                  noiDung: 'Mở Zalo Web trong WebView và tự đăng nhập bằng QR.',
-                ),
-                const SizedBox(height: 8),
-                const _StepLine(
-                  so: '2',
-                  noiDung:
-                      'Ứng dụng chỉ xử lý nội dung hiển thị trong WebView của chính người dùng.',
-                ),
-                const SizedBox(height: 8),
-                const _StepLine(
-                  so: '3',
-                  noiDung:
-                      'Không gửi cookie hoặc token lên server, không tự động chiếm quyền tài khoản.',
-                ),
-                const SizedBox(height: 12),
-                if (_progress > 0 && _progress < 1)
-                  LinearProgressIndicator(value: _progress),
-                const SizedBox(height: 10),
-                Text(
-                  _statusMessage,
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                if (_lastError != null) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    _lastError!,
-                    style: const TextStyle(
-                      color: AppTheme.warning,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
-                if (_qrDataUrl != null || _qrImageUrl != null) ...[
-                  const SizedBox(height: 12),
-                  _ZaloQrPreview(
-                    dataUrl: _qrDataUrl,
-                    imageUrl: _qrImageUrl,
-                    sourceType: _qrSourceType,
-                    capturedAt: _qrCapturedAt,
-                    isExpired: _qrExpired,
-                    isScanned: _qrScanned,
-                    scanUsername: _qrScanUsername,
-                    scanAvatarUrl: _qrScanAvatarUrl,
-                    onRefreshQr: _refreshQrFromZaloPage,
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Expanded(
-            child: InAppWebView(
-              initialUrlRequest: URLRequest(
-                url: WebUri(_zaloChatUrl),
-              ),
-              initialSettings: InAppWebViewSettings(
-                javaScriptEnabled: true,
-                domStorageEnabled: true,
-                databaseEnabled: true,
-                incognito: false,
-                cacheEnabled: true,
-                allowsInlineMediaPlayback: true,
-                mediaPlaybackRequiresUserGesture: false,
-                useShouldOverrideUrlLoading: true,
-                javaScriptCanOpenWindowsAutomatically: true,
-                supportMultipleWindows: false,
-                sharedCookiesEnabled: true,
-                userAgent: _desktopUserAgent,
-                preferredContentMode: UserPreferredContentMode.DESKTOP,
-                underPageBackgroundColor: Colors.white,
-              ),
-              onWebViewCreated: (controller) {
-                _controller = controller;
-                setState(() {
-                  _statusMessage =
-                      'Đã tạo WebView. Đang mở Zalo Web bằng phiên đã lưu trong app.';
-                });
-                controller.addJavaScriptHandler(
-                  handlerName: 'onZaloMessage',
-                  callback: (arguments) async {
-                    for (final argument in arguments) {
-                      final settings = ref.read(appSettingsControllerProvider);
-                      final result = _bridgeService.handleRawMessage(argument);
-                      await _upsertConversationFromPayload(result.rawPayload);
-                      await _upsertMessageFromPayload(result.rawPayload);
-                      final parsed = result.parsedEvent;
-                      if (parsed != null &&
-                          _coTheTaoThongBao(
-                            parsed.rawMessage,
-                            settings,
-                            parsed.createdAt,
-                          )) {
-                        final notification = parsed.toTripNotification(
-                          'trip-${DateTime.now().microsecondsSinceEpoch}',
-                        );
-                        ref
-                            .read(notificationsControllerProvider.notifier)
-                            .addNotification(notification);
-                        _notificationEngine.processMatchedNotification(
-                          notification,
-                          settings,
-                        );
-                        setState(() {
-                          _notifications.insert(0, notification);
-                        });
-                      } else {
-                        setState(() {
-                          _bridgeInstalled = true;
-                        });
-                      }
-                    }
-
-                    if (mounted) {
-                      setState(() {
-                        _bridgeInstalled = true;
-                        _statusMessage =
-                            'Đã nhận tin nhắn mới và đồng bộ sang tab Tin nhắn.';
-                      });
-                    }
-                    return {'ok': true};
-                  },
-                );
-                controller.addJavaScriptHandler(
-                  handlerName: 'onZaloQr',
-                  callback: (arguments) {
-                    Map<dynamic, dynamic>? payload;
-                    for (final argument in arguments) {
-                      if (argument is Map) {
-                        payload = argument;
-                        break;
-                      }
-                    }
-
-                    if (payload == null || !mounted) {
-                      return {'ok': false};
-                    }
-                    final qrPayload = payload;
-
-                    final qrDataUrl = (payload['qrDataUrl'] ?? '').toString();
-                    final qrImageUrl = (payload['qrImageUrl'] ?? '').toString();
-                    if (qrDataUrl.isEmpty && qrImageUrl.isEmpty) {
-                      return {'ok': false};
-                    }
-
-                    setState(() {
-                      _qrDataUrl = qrDataUrl.isEmpty ? null : qrDataUrl;
-                      _qrImageUrl = qrImageUrl.isEmpty ? null : qrImageUrl;
-                      _qrSourceType =
-                          (qrPayload['sourceType'] ?? 'qr').toString();
-                      _applyQrStatusPayload(qrPayload);
-                      _qrCapturedAt = DateTime.now();
-                      _bridgeInstalled = true;
-                      _lastError = null;
-                      _statusMessage = _qrScanned
-                          ? 'Đã quét QR. Vui lòng xác nhận đăng nhập trên Zalo.'
-                          : 'Đã tự động lấy QR đăng nhập. Hãy quét trong khoảng 2 phút.';
-                    });
-
-                    return {'ok': true};
-                  },
-                );
-                controller.addJavaScriptHandler(
-                  handlerName: 'onZaloDataSync',
-                  callback: (arguments) async {
-                    var conversationCount = 0;
-                    var messageCount = 0;
-
-                    for (final argument in arguments) {
-                      if (argument is! Map) continue;
-                      final result = await _handleZaloDataSyncPayload(argument);
-                      conversationCount += result.$1;
-                      messageCount += result.$2;
-                    }
-
-                    if (mounted &&
-                        (conversationCount > 0 || messageCount > 0)) {
-                      setState(() {
-                        _bridgeInstalled = true;
-                        _lastError = null;
-                        _statusMessage =
-                            'Đã đồng bộ $conversationCount hội thoại và $messageCount tin nhắn từ Zalo Web.';
-                      });
-                    }
-
-                    return {
-                      'ok': conversationCount > 0 || messageCount > 0,
-                      'conversationCount': conversationCount,
-                      'messageCount': messageCount,
-                    };
-                  },
-                );
-                controller.addJavaScriptHandler(
-                  handlerName: 'onZaloQrStatusChange',
-                  callback: (arguments) {
-                    Map<dynamic, dynamic>? payload;
-                    for (final argument in arguments) {
-                      if (argument is Map) {
-                        payload = argument;
-                        break;
-                      }
-                    }
-
-                    if (payload == null || !mounted) {
-                      return {'ok': false};
-                    }
-                    final statusPayload = payload;
-
-                    setState(() {
-                      _applyQrStatusPayload(statusPayload);
-                      _bridgeInstalled = true;
-                      if (_qrScanned) {
-                        _statusMessage =
-                            'Đã quét QR. Vui lòng xác nhận đăng nhập trên Zalo.';
-                      } else if (_qrExpired) {
-                        _statusMessage =
-                            'QR đã hết hạn. Hãy lấy mã mới để đăng nhập.';
-                      }
-                    });
-
-                    return {'ok': true};
-                  },
-                );
-              },
-              onLoadStart: (_, url) {
-                setState(() {
-                  _currentUrl = url?.toString();
-                  _lastError = null;
-                  _bridgeInstalled = false;
-                  _statusMessage = (_currentUrl ?? '').startsWith('about:blank')
-                      ? 'Đang chuẩn bị Zalo Web.'
-                      : 'Đang tải ${url ?? 'Zalo Web'}';
-                });
-              },
-              onLoadStop: (_, __) {
-                unawaited(_handleLoadCompleted());
-              },
-              onTitleChanged: (_, title) {
-                if (title == null || title.trim().isEmpty) return;
-                if (!mounted) return;
-                setState(() {
-                  _statusMessage = 'Trang hiện tại: $title';
-                });
-              },
-              onProgressChanged: (_, progress) {
-                if (!mounted) return;
-                setState(() {
-                  _progress = progress / 100;
-                  if (progress < 100) {
-                    _statusMessage = 'Đang tải Zalo Web: $progress%';
-                  } else if (_isChatPage) {
-                    _statusMessage =
-                        'Zalo Web đã sẵn sàng. Đang gắn listener tin nhắn.';
-                  }
-                });
-              },
-              onReceivedError: (_, request, error) {
-                if (request.isForMainFrame != true) return;
-                if (!mounted) return;
-                setState(() {
-                  _lastError = 'Lỗi tải trang: ${error.description}';
-                  _statusMessage = 'Không tải được Zalo Web.';
-                });
-              },
-              onReceivedHttpError: (_, request, errorResponse) {
-                if (request.isForMainFrame != true) return;
-                if (!mounted) return;
-                setState(() {
-                  _lastError =
-                      'Máy chủ trả về lỗi ${errorResponse.statusCode ?? '-'}';
-                  _statusMessage = 'Zalo Web trả về lỗi HTTP.';
-                });
-              },
-              shouldOverrideUrlLoading: (_, navigationAction) async {
-                final url = navigationAction.request.url?.toString() ?? '';
-                if (!mounted) return NavigationActionPolicy.ALLOW;
-                setState(() {
-                  _currentUrl = url;
-                  _statusMessage = 'Đang chuyển hướng tới $url';
-                });
-                return NavigationActionPolicy.ALLOW;
-              },
-              onConsoleMessage: (_, consoleMessage) {
-                final message = consoleMessage.message.trim();
-                if (message.isEmpty) return;
-                if (!mounted) return;
-                setState(() {
-                  _statusMessage = 'Console: $message';
-                });
-              },
-            ),
-          ),
-          Container(
-            color: AppTheme.card,
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      backgroundColor: AppTheme.background,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _QrHeader(onBack: widget.onClose),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 18, 24, 28),
+                child: Column(
                   children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: _bridgeInstalled
-                            ? Colors.greenAccent
-                            : AppTheme.warning,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _bridgeInstalled
-                            ? 'Listener Zalo Web đã sẵn sàng.'
-                            : 'Đang chờ Zalo Web tải xong.',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ),
-                  ],
-                ),
-                if (_currentUrl != null) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'URL hiện tại: $_currentUrl',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppTheme.textSecondary,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Text(
-                  'Sự kiện mới nhận',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                if (_notifications.isEmpty)
-                  const Text(
-                    'Chưa có tin nhắn mới được đẩy về từ WebView.',
-                    style: TextStyle(color: AppTheme.textSecondary),
-                  )
-                else
-                  SizedBox(
-                    height: 112,
-                    child: ListView.separated(
-                      itemCount:
-                          _notifications.length > 3 ? 3 : _notifications.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) {
-                        final item = _notifications[index];
-                        return Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.04),
-                            borderRadius: BorderRadius.circular(14),
+                    Text(
+                      'Hướng dẫn liên kết Zalo với Zauto Pro',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
                           ),
-                          child: Text(
-                            '${item.parsedRoute} • ${item.conversationTitle}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: AppTheme.textPrimary,
-                            ),
-                          ),
-                        );
-                      },
                     ),
-                  ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () async {
-                          await _controller?.loadUrl(
-                            urlRequest: URLRequest(
-                              url: WebUri(_zaloChatUrl),
-                            ),
-                          );
-                        },
-                        child: const Text('Mở Zalo Web'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () => _controller?.reload(),
-                        child: const Text('Tải lại'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (_isChatPage) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primary.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                        color: AppTheme.primary.withValues(alpha: 0.28),
-                      ),
-                    ),
-                    child: const Text(
-                      'Đã vào Zalo Web. App sẽ giữ phiên WebView và tự đồng bộ tin nhắn mới sang tab Tin nhắn.',
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Sử dụng 2 thiết bị:',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         color: AppTheme.textPrimary,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                        height: 1.35,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await _controller?.loadUrl(
-                      urlRequest: URLRequest(url: WebUri(_zaloLoginUrl)),
-                    );
-                  },
-                  icon: const Icon(Icons.qr_code_2_rounded),
-                  label: const Text('Đăng nhập lại bằng QR'),
+                    const SizedBox(height: 14),
+                    const Text(
+                      '1 thiết bị đăng nhập Zalo',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 16,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      '1 thiết bị đăng nhập Zauto Pro',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 16,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    _QrProgressSteps(
+                      scanned: _qrScanned,
+                      loggedIn: _loggedIn || _isChatPage,
+                    ),
+                    const SizedBox(height: 26),
+                    _ZaloQrPreview(
+                      engine: _buildQrEngineView(),
+                      qrDataUrl: _qrDataUrl,
+                      qrImageUrl: _qrImageUrl,
+                      isReady: _qrDataUrl != null || _qrImageUrl != null,
+                      statusMessage: _statusMessage,
+                      errorMessage: _lastError,
+                      isExpired: _secondsLeft <= 0,
+                      onReload: _reloadQr,
+                    ),
+                    const SizedBox(height: 18),
+                    if (_showQrDebug && _debugMessage != null) ...[
+                      Text(
+                        _debugMessage!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFF6B7280),
+                          fontSize: 12,
+                          height: 1.25,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.timer_outlined,
+                          size: 20,
+                          color: AppTheme.textPrimary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _formattedSecondsLeft,
+                          style: const TextStyle(
+                            color: AppTheme.textPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+                    TextButton.icon(
+                      onPressed: widget.onClose,
+                      icon: const Icon(
+                        Icons.close,
+                        color: Color(0xFFE11D48),
+                        size: 24,
+                      ),
+                      label: const Text(
+                        'Hủy',
+                        style: TextStyle(
+                          color: Color(0xFFE11D48),
+                          fontSize: 18,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF3B30),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: const Text(
+                        'Lưu ý quan trọng khi liên kết',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '1. Không chụp ảnh để quét mã QR\n'
+                        '2. Xác nhận là Tôi khi đăng nhập thành công\n'
+                        '3. Không đăng nhập Zalo trên Web đồng thời\n'
+                        '4. Không đăng xuất phiên bản đã đăng nhập khỏi\n'
+                        '   Web của Zauto Pro',
+                        style: TextStyle(
+                          color: AppTheme.textPrimary,
+                          fontSize: 16,
+                          height: 1.42,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  bool _coTheTaoThongBao(
-    String text,
-    AppSettings settings,
-    DateTime createdAt,
-  ) {
-    return _filterEngine.shouldCreateNotification(
-      text,
-      settings,
-      now: createdAt,
+  Widget _buildQrEngineView() {
+    return InAppWebView(
+      initialUrlRequest: URLRequest(url: WebUri(_initialLoginUrl)),
+      initialUserScripts: UnmodifiableListView<UserScript>([
+        UserScript(
+          source: _desktopEnvironmentScript,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          forMainFrameOnly: false,
+        ),
+      ]),
+      initialSettings: InAppWebViewSettings(
+        javaScriptEnabled: true,
+        domStorageEnabled: true,
+        databaseEnabled: true,
+        cacheEnabled: true,
+        useShouldOverrideUrlLoading: true,
+        sharedCookiesEnabled: true,
+        userAgent: _desktopUserAgent,
+        preferredContentMode: UserPreferredContentMode.DESKTOP,
+        underPageBackgroundColor: Colors.white,
+        transparentBackground: false,
+        disableHorizontalScroll: true,
+        disableVerticalScroll: true,
+        pageZoom: 1,
+        supportZoom: false,
+      ),
+      onWebViewCreated: _onWebViewCreated,
+      onLoadStart: (_, url) {
+        if (!mounted) return;
+        setState(() {
+          _currentUrl = url?.toString();
+          _lastError = null;
+          _statusMessage = 'Đang tải trang đăng nhập Zalo.';
+        });
+      },
+      onLoadStop: (_, url) {
+        if (!mounted) return;
+        setState(() {
+          _currentUrl = url?.toString() ?? _currentUrl;
+        });
+        unawaited(_handleLoadStop());
+      },
+      onProgressChanged: (_, progress) {
+        if (!mounted || _qrDataUrl != null || _qrImageUrl != null) {
+          return;
+        }
+        setState(() {
+          _statusMessage = progress >= 100
+              ? 'Đang chờ mã QR đăng nhập.'
+              : 'Đang tạo mã QR: $progress%';
+        });
+      },
+      onReceivedError: (_, request, error) {
+        if (request.isForMainFrame != true || !mounted) return;
+        setState(() {
+          _lastError = 'Không tạo được QR: ${error.description}';
+          _statusMessage = 'Không tạo được mã QR.';
+        });
+      },
+      onConsoleMessage: (_, consoleMessage) {
+        debugPrint(
+          'Zalo Web console: ${consoleMessage.message}',
+          wrapWidth: 1024,
+        );
+      },
+      shouldOverrideUrlLoading: (_, navigationAction) async {
+        final url = navigationAction.request.url?.toString();
+        if (mounted && url != null) {
+          setState(() => _currentUrl = url);
+        }
+        return NavigationActionPolicy.ALLOW;
+      },
     );
   }
 
-  Future<void> _handleLoadCompleted() async {
-    final controller = _controller;
-    final currentUrl = await controller?.getUrl();
-    if (currentUrl != null) {
-      _currentUrl = currentUrl.toString();
-    }
+  String get _formattedSecondsLeft {
+    final minutes = _secondsLeft ~/ 60;
+    final seconds = _secondsLeft % 60;
+    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+  }
 
-    if ((_currentUrl ?? '').startsWith('about:blank')) {
-      return;
-    }
-
-    final detectedZaloName = _qrScanUsername;
-    final detectedAvatarUrl = _qrScanAvatarUrl;
-    setState(() {
-      _bridgeInstalled = true;
-      _lastError = null;
-      if (_isChatPage) {
-        _qrDataUrl = null;
-        _qrImageUrl = null;
-        _qrCapturedAt = null;
-        _qrExpired = false;
-        _qrScanned = false;
-        _qrScanUsername = null;
-        _qrScanAvatarUrl = null;
-        _statusMessage = 'Zalo Web đã tải. Đang chờ dữ liệu tin nhắn hiển thị.';
-      } else {
-        _statusMessage = 'Zalo Web đã tải xong. Đang tự động tìm QR đăng nhập.';
-      }
-    });
-
-    if (_isChatPage) {
-      await ref.read(accountControllerProvider.notifier).updateZaloConnection(
-            connected: true,
-            displayName: detectedZaloName,
-            avatarUrl: detectedAvatarUrl,
-          );
-    }
-
-    await _injectBridgeListener(updateStatus: _isChatPage);
-
-    if (!_isChatPage) {
+  void _startCountdown() {
+    _countdownTimer?.cancel();
+    _secondsLeft = 179;
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() {
-        _statusMessage = _qrDataUrl == null && _qrImageUrl == null
-            ? 'Đang chờ Zalo Web tạo QR đăng nhập.'
-            : 'Đã tự động lấy QR đăng nhập. Hãy quét trong khoảng 2 phút.';
+        if (_secondsLeft > 0) {
+          _secondsLeft -= 1;
+        } else {
+          _lastError = 'QR đã hết hạn. Bấm Làm mới QR để lấy mã mới.';
+          _statusMessage = 'QR đã hết hạn.';
+        }
       });
+    });
+  }
+
+  String _freshLoginUrl() {
+    _loginAttempt += 1;
+    final separator = _zaloLoginUrl.contains('?') ? '&' : '?';
+    return '$_zaloLoginUrl${separator}zauto_ts=${DateTime.now().millisecondsSinceEpoch}_$_loginAttempt';
+  }
+
+  void _onWebViewCreated(InAppWebViewController controller) {
+    _controller = controller;
+    controller.addJavaScriptHandler(
+      handlerName: 'onZautoQrExtracted',
+      callback: (arguments) {
+        for (final argument in arguments) {
+          if (argument is! Map) continue;
+          final dataUrl = (argument['dataUrl'] ?? '').toString();
+          final imageUrl = (argument['imageUrl'] ?? '').toString();
+          final scanned = argument['scanned'] == true;
+          final loggedIn = argument['loggedIn'] == true;
+          final displayName = (argument['displayName'] ??
+                  argument['display_name'] ??
+                  argument['name'] ??
+                  '')
+              .toString();
+          final avatarUrl =
+              (argument['avatarUrl'] ?? argument['avatar'] ?? '').toString();
+          final chatUid =
+              (argument['chatUid'] ?? argument['chat_uid'] ?? '').toString();
+          final zcaCredentials = argument['zcaCredentials'];
+          if (zcaCredentials is Map) {
+            _zaloCredentialPayload = Map<String, dynamic>.from(zcaCredentials);
+            debugPrint(
+              'Zalo credentials candidate: ${jsonEncode(_zaloCredentialPayload)}',
+              wrapWidth: 1024,
+            );
+          }
+          if (loggedIn) {
+            unawaited(_finishZaloLogin());
+          }
+          if (dataUrl.isEmpty && imageUrl.isEmpty && !scanned && !loggedIn) {
+            continue;
+          }
+          if (!mounted) return {'ok': false};
+          setState(() {
+            _qrDataUrl = dataUrl.isEmpty ? _qrDataUrl : dataUrl;
+            _qrImageUrl = imageUrl.isEmpty ? _qrImageUrl : imageUrl;
+            _qrScanned = scanned || loggedIn || _qrScanned;
+            _loggedIn = loggedIn || _loggedIn;
+            if (displayName.isNotEmpty) _zaloDisplayName = displayName;
+            if (avatarUrl.isNotEmpty) _zaloAvatarUrl = avatarUrl;
+            if (chatUid.isNotEmpty) _zaloChatUid = chatUid;
+            _lastError = null;
+            _statusMessage = loggedIn
+                ? 'Đăng nhập Zalo thành công.'
+                : scanned
+                    ? 'Đã quét QR. Vui lòng xác nhận trên Zalo.'
+                    : 'Đã tạo QR. Hãy quét bằng Zalo trên thiết bị khác.';
+          });
+          // The APK extractor returns SVG QR data. Keep this DOM-extracted
+          // image as the active source; bitmap cropping is intentionally not
+          // promoted here because iOS WebView screenshots can return a blank
+          // white QR container before the SVG styles finish painting.
+          return {'ok': true};
+        }
+        return {'ok': false};
+      },
+    );
+    controller.addJavaScriptHandler(
+      handlerName: 'onZaloMessage',
+      callback: (arguments) {
+        final payload = arguments.isEmpty ? null : arguments.first;
+        unawaited(ZaloSyncHandler(ref).handleMessage(payload));
+        return {'ok': true};
+      },
+    );
+    controller.addJavaScriptHandler(
+      handlerName: 'onZaloDataSync',
+      callback: (arguments) {
+        final payload = arguments.isEmpty ? null : arguments.first;
+        unawaited(ZaloSyncHandler(ref).handleDataSync(payload));
+        final conversationCount = _payloadListLength(payload, 'conversations');
+        if (conversationCount > 0) {
+          _scheduleCloseAfterGroupSync(conversationCount);
+        }
+        return {'ok': true};
+      },
+    );
+    controller.addJavaScriptHandler(
+      handlerName: 'onZautoQrDebug',
+      callback: (arguments) {
+        final argument = arguments.isEmpty ? null : arguments.first;
+        if (argument is! Map || !mounted) return {'ok': false};
+        final reason = (argument['reason'] ?? '').toString();
+        final url = (argument['url'] ?? '').toString();
+        final text = (argument['text'] ?? '').toString();
+        final api = (argument['api'] ?? '').toString();
+        final counts = argument['counts'];
+        final viewport = argument['viewport'];
+        final nextMessage = [
+          if (reason.isNotEmpty) reason,
+          if (api.isNotEmpty) api,
+          if (counts != null) 'DOM $counts',
+          if (viewport != null) 'viewport $viewport',
+          if (url.isNotEmpty) Uri.tryParse(url)?.host ?? url,
+          if (text.isNotEmpty) text,
+        ].join(' · ');
+        debugPrint('Zalo QR debug: $nextMessage');
+        setState(() {
+          if (nextMessage.isNotEmpty) {
+            final debugLength =
+                nextMessage.length > 220 ? 220 : nextMessage.length;
+            _debugMessage = nextMessage.substring(0, debugLength);
+          }
+          if (_qrDataUrl == null && _qrImageUrl == null) {
+            final statusLength =
+                nextMessage.length > 180 ? 180 : nextMessage.length;
+            _statusMessage = nextMessage.isEmpty
+                ? 'Đang chờ Zalo tạo QR.'
+                : nextMessage.substring(0, statusLength);
+          }
+        });
+        return {'ok': true};
+      },
+    );
+  }
+
+  Future<void> _handleLoadStop() async {
+    if (_isChatPage || await _hasLoggedInChatSession()) {
+      await _installZaloBridge();
+      await _persistZaloConnection();
+      if (mounted) {
+        setState(() {
+          _qrScanned = true;
+          _loggedIn = true;
+          _lastError = null;
+          _statusMessage = 'Đã đăng nhập. Đang tải danh sách nhóm Zalo...';
+        });
+      }
       return;
     }
 
-    _startBackgroundSync();
-    await _syncBridgeDataInBackground();
-  }
-
-  void _applyQrStatusPayload(Map<dynamic, dynamic> payload) {
-    final status = payload['status'];
-    if (status is Map) {
-      _qrExpired = status['isExpired'] == true;
-    }
-
-    final scan = payload['scan'];
-    if (scan is Map) {
-      _qrScanned = scan['isScanned'] == true;
-      final userInfo = scan['userInfo'];
-      if (userInfo is Map) {
-        final username = (userInfo['username'] ?? '').toString().trim();
-        final avatarUrl = (userInfo['avatarUrl'] ?? '').toString().trim();
-        _qrScanUsername = username.isEmpty ? null : username;
-        _qrScanAvatarUrl = avatarUrl.isEmpty ? null : avatarUrl;
+    if (_finishingLogin || _loggedIn || _qrScanned) {
+      if (mounted) {
+        setState(() {
+          _lastError = null;
+          _statusMessage =
+              'Đã xác nhận đăng nhập. Đang dựng phiên Zalo, không tạo QR mới.';
+        });
       }
+      return;
     }
 
-    final login = payload['login'];
-    if (login is Map &&
-        (login['isChatPage'] == true || login['hasLoginElements'] == true)) {
-      _qrExpired = false;
-      _qrScanned = false;
-      _qrScanUsername = null;
-      _qrScanAvatarUrl = null;
+    await _installQrExtractor();
+  }
+
+  Future<bool> _hasLoggedInChatSession() async {
+    final controller = _controller;
+    if (controller == null || !_isChatPage) return false;
+
+    try {
+      final result = await controller.evaluateJavascript(
+        source: r'''
+JSON.stringify((() => {
+  const hasChatContainer =
+    document.querySelector('#app') !== null ||
+    document.querySelector('.chat-container') !== null ||
+    document.querySelector('[data-translate-inner="KEY_ZCHAT_CONVERSATION"]') !== null;
+  const cookies = document.cookie || '';
+  const hasSessionCookies = cookies.includes('zpsid') || cookies.includes('zpw_sek');
+  const hasQr =
+    document.querySelector('.qrcode') !== null ||
+    document.querySelector('.qr-container') !== null;
+  return {
+    isLoggedIn: hasChatContainer && hasSessionCookies && !hasQr,
+    hasQr,
+    hasChatContainer,
+    hasSessionCookies
+  };
+})())
+''',
+      );
+      final decoded = jsonDecode(result?.toString() ?? '{}');
+      return decoded is Map && decoded['isLoggedIn'] == true;
+    } catch (_) {
+      return false;
     }
   }
 
-  Future<void> _refreshQrFromZaloPage() async {
+  Future<void> _installQrExtractor() async {
+    final controller = _controller;
+    if (controller == null) return;
+    if (_finishingLogin || _loggedIn || _qrScanned) return;
+
+    try {
+      await controller.evaluateJavascript(source: _desktopEnvironmentScript);
+      await controller.evaluateJavascript(source: _qrExtractorScript);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await controller.evaluateJavascript(source: 'window.__zautoFindQr?.();');
+      await controller.evaluateJavascript(
+        source: 'window.__zautoFetchQrApi?.();',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lastError = 'Không đọc được QR từ trang đăng nhập: $error';
+      });
+    }
+  }
+
+  Future<void> _installZaloBridge() async {
     final controller = _controller;
     if (controller == null) return;
 
-    final result = await controller.evaluateJavascript(
-      source: r'''
-(() => {
-  if (typeof window.__zautoRefreshQr === 'function') {
-    return window.__zautoRefreshQr();
+    try {
+      await controller.evaluateJavascript(source: _desktopEnvironmentScript);
+      await controller.evaluateJavascript(source: zaloInjectedScript);
+    } catch (_) {}
   }
-  const button =
-    document.querySelector('.qrcode-expired .btn.btn--s') ||
-    document.querySelector('.qrcode-expired .btn') ||
-    document.querySelector('.btn.btn--s[tabindex="0"]');
-  if (!button) return false;
-  button.click();
-  return true;
-})()
-''',
+
+  int _payloadListLength(dynamic payload, String key) {
+    if (payload is! Map) return 0;
+    final value = payload[key];
+    return value is List ? value.length : 0;
+  }
+
+  void _scheduleCloseAfterGroupSync(int conversationCount) {
+    if (_closeScheduled) return;
+    _closeScheduled = true;
+    if (mounted) {
+      setState(() {
+        _statusMessage =
+            'Đã tải $conversationCount nhóm Zalo. Đang chuyển về Canh me...';
+      });
+    }
+    Future<void>.delayed(const Duration(milliseconds: 900), () {
+      if (mounted) widget.onClose?.call();
+    });
+  }
+
+  Future<void> _persistZaloConnection() async {
+    if (_zaloConnectionSaved) return;
+    _zaloConnectionSaved = true;
+    await ref.read(accountControllerProvider.notifier).updateZaloConnection(
+          connected: true,
+          displayName: _zaloDisplayName,
+          avatarUrl: _zaloAvatarUrl,
+          chatUid: _zaloChatUid,
+          credentialsReady: _zaloCredentialPayload != null,
+          credentialPayload: _zaloCredentialPayload,
+        );
+  }
+
+  Future<void> _reloadQr() async {
+    _startCountdown();
+    setState(() {
+      _qrDataUrl = null;
+      _qrImageUrl = null;
+      _qrScanned = false;
+      _loggedIn = false;
+      _finishingLogin = false;
+      _zaloConnectionSaved = false;
+      _closeScheduled = false;
+      _zaloCredentialPayload = null;
+      _lastError = null;
+      _debugMessage = null;
+      _statusMessage = 'Đang tạo mã QR đăng nhập Zalo.';
+    });
+    await _controller?.evaluateJavascript(
+        source: 'window.__zautoStopQrPolling?.();');
+    await _controller?.loadUrl(
+        urlRequest: URLRequest(url: WebUri(_freshLoginUrl())));
+  }
+
+  Future<void> _finishZaloLogin() async {
+    if (_finishingLogin) return;
+    _finishingLogin = true;
+    await _controller?.evaluateJavascript(
+      source:
+          'window.__zautoLoginComplete = true; window.__zautoStopQrPolling?.();',
     );
+    if (mounted) {
+      setState(() {
+        _qrScanned = true;
+        _loggedIn = true;
+        _lastError = null;
+        _statusMessage =
+            'Đăng nhập Zalo thành công. Đang tải danh sách nhóm...';
+      });
+    }
 
     if (!mounted) return;
+    await _persistZaloConnection();
+    await _controller?.loadUrl(
+      urlRequest: URLRequest(url: WebUri('https://chat.zalo.me/')),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    await _installZaloBridge();
+    await _controller?.evaluateJavascript(
+      source: 'window.__zautoRefreshData?.();',
+    );
+    if (!mounted) return;
     setState(() {
-      _qrExpired = false;
-      _statusMessage = result == true || result?.toString() == 'true'
-          ? 'Đã yêu cầu Zalo tạo QR mới.'
-          : 'Không tìm thấy nút lấy QR mới trên trang Zalo.';
+      _qrScanned = true;
+      _loggedIn = true;
+      _lastError = null;
+      _statusMessage = 'Đã đăng nhập. Đang đồng bộ danh sách nhóm Zalo...';
+    });
+    Future<void>.delayed(const Duration(seconds: 18), () {
+      if (mounted && !_closeScheduled) {
+        setState(() {
+          _statusMessage =
+              'Chưa nhận được danh sách nhóm. Hãy bấm Làm mới QR hoặc thử lại.';
+        });
+      }
     });
   }
 
-  Future<(int, int)> _handleZaloDataSyncPayload(
-    Map<dynamic, dynamic> payload,
+  Future<ZaloWebCommandResult> _executeZaloWebCommand(
+    ZaloWebCommand command,
   ) async {
-    final conversationTitleById = <String, String>{};
-    var conversationCount = 0;
-    var messageCount = 0;
-
-    final rawConversations = payload['conversations'];
-    if (rawConversations is List) {
-      final conversationsController =
-          ref.read(conversationsControllerProvider.notifier);
-
-      for (final rawItem in rawConversations) {
-        if (rawItem is! Map) continue;
-        final rawId = _normalizeMessageText(
-          (rawItem['id'] ?? rawItem['conversationId'] ?? '').toString(),
-        );
-        final title = _normalizeConversationTitle(
-          (rawItem['title'] ?? rawItem['conversationTitle'] ?? '').toString(),
-        );
-        final lastMessage = _normalizeMessageText(
-          (rawItem['lastMessage'] ?? rawItem['messageText'] ?? '').toString(),
-        );
-        if (!_isMeaningfulPayload(title, lastMessage)) continue;
-
-        if (rawId.isNotEmpty) {
-          conversationTitleById[rawId] = title;
-        }
-
-        await conversationsController.upsert(
-          Conversation(
-            id: _conversationIdFromTitle(title),
-            title: title,
-            avatarUrl: (rawItem['avatarUrl'] ?? '').toString(),
-            lastMessage: lastMessage,
-            lastMessageAt: _dateFromAny(rawItem['lastMessageAt']),
-            unreadCount: _intFromAny(rawItem['unreadCount']),
-            isNotifying: rawItem['isNotifying'] == true ||
-                _intFromAny(rawItem['unreadCount']) > 0,
-          ),
-        );
-        conversationCount++;
-      }
-    }
-
-    final rawMessages = payload['messages'];
-    if (rawMessages is List) {
-      final messagesController =
-          ref.read(conversationMessagesControllerProvider.notifier);
-      final conversationsController =
-          ref.read(conversationsControllerProvider.notifier);
-
-      for (final rawItem in rawMessages) {
-        if (rawItem is! Map) continue;
-        final rawConversationId = _normalizeMessageText(
-          (rawItem['conversationId'] ?? '').toString(),
-        );
-        final title = _normalizeConversationTitle(
-          (rawItem['conversationTitle'] ??
-                  conversationTitleById[rawConversationId] ??
-                  '')
-              .toString(),
-        );
-        final text = _normalizeMessageText(
-          (rawItem['messageText'] ?? rawItem['text'] ?? '').toString(),
-        );
-        if (!_isMeaningfulPayload(title, text)) continue;
-
-        final createdAt = _dateFromAny(rawItem['timestamp']);
-        final conversationId = _conversationIdFromTitle(title);
-        final isOutgoing = rawItem['isOutgoing'] == true;
-
-        await messagesController.upsert(
-          ConversationMessage(
-            id: _buildMessageId(conversationId, text, createdAt),
-            conversationId: conversationId,
-            conversationTitle: title,
-            text: text,
-            createdAt: createdAt,
-            isOutgoing: isOutgoing,
-          ),
-        );
-
-        await conversationsController.upsert(
-          Conversation(
-            id: conversationId,
-            title: title,
-            avatarUrl: '',
-            lastMessage: text,
-            lastMessageAt: createdAt,
-            unreadCount: isOutgoing ? 0 : 1,
-            isNotifying: !isOutgoing,
-          ),
-        );
-        messageCount++;
-      }
-    }
-
-    return (conversationCount, messageCount);
-  }
-
-  DateTime _dateFromAny(dynamic value) {
-    if (value is DateTime) return value;
-    if (value is int) {
-      final millis = value < 10000000000 ? value * 1000 : value;
-      return DateTime.fromMillisecondsSinceEpoch(millis);
-    }
-    if (value is double && value.isFinite) {
-      final number = value.round();
-      final millis = number < 10000000000 ? number * 1000 : number;
-      return DateTime.fromMillisecondsSinceEpoch(millis);
-    }
-    if (value is String) {
-      final parsed = DateTime.tryParse(value);
-      if (parsed != null) return parsed;
-      final number = int.tryParse(value);
-      if (number != null) {
-        final millis = number < 10000000000 ? number * 1000 : number;
-        return DateTime.fromMillisecondsSinceEpoch(millis);
-      }
-    }
-    return DateTime.now();
-  }
-
-  int _intFromAny(dynamic value) {
-    if (value is int) return value;
-    if (value is double && value.isFinite) return value.round();
-    if (value is String) return int.tryParse(value) ?? 0;
-    return 0;
-  }
-
-  void _startBackgroundSync() {
-    if (_backgroundSyncTimer?.isActive == true) return;
-
-    _backgroundSyncTimer = Timer.periodic(const Duration(seconds: 4), (_) {
-      unawaited(_syncBridgeDataInBackground());
-    });
-  }
-
-  Future<void> _syncBridgeDataInBackground() async {
-    if (!mounted ||
-        !_isChatPage ||
-        _controller == null ||
-        _isSyncingBridgeData) {
-      return;
-    }
-
-    _isSyncingBridgeData = true;
-    try {
-      await _injectBridgeListener();
-      final zaloState = await _readZaloPageState();
-      if (zaloState?.isSyncingMessages == true) {
-        if (!mounted) return;
-        setState(() {
-          _bridgeInstalled = true;
-          _statusMessage =
-              'Zalo Web vẫn đang đồng bộ tin nhắn, app giữ WebView mở và chờ.';
-          _lastError = null;
-        });
-        return;
-      }
-
-      if (zaloState != null && !zaloState.hasConversationSurface) {
-        if (!mounted) return;
-        setState(() {
-          _bridgeInstalled = true;
-          _statusMessage =
-              'Đang chờ Zalo Web hiển thị danh sách hội thoại trước khi đồng bộ.';
-          _lastError = null;
-        });
-        return;
-      }
-
-      final conversationCount = await _syncVisibleConversations();
-      final messageCount = await _syncVisibleMessages();
-      if (!mounted) return;
-      setState(() {
-        _bridgeInstalled = true;
-        _statusMessage =
-            'Đã quét $conversationCount hội thoại, $messageCount tin nhắn từ Zalo Web.';
-      });
-    } finally {
-      _isSyncingBridgeData = false;
-    }
-  }
-
-  Future<_ZaloPageState?> _readZaloPageState() async {
-    final controller = _controller;
-    if (controller == null) return null;
-
-    try {
-      final result = await controller.evaluateJavascript(
-        source: r'''
-(() => {
-  function textOf(node) {
-    return (node?.innerText || node?.textContent || '').trim();
-  }
-
-  const bodyText = textOf(document.body);
-  const normalized = bodyText
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const isSyncingMessages =
-    normalized.includes('đang đồng bộ tin nhắn') ||
-    normalized.includes('dang dong bo tin nhan') ||
-    normalized.includes('syncing messages');
-
-  const hasConversationList = Array.from(document.querySelectorAll('div, li, a, section'))
-    .some((node) => {
-      const rect = node.getBoundingClientRect();
-      if (rect.width < 180 || rect.height < 44) return false;
-      if (rect.left > window.innerWidth * 0.45) return false;
-      const lines = textOf(node)
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean);
-      return lines.length >= 2;
-    });
-
-  const hasMessageSurface =
-    !!document.querySelector('[contenteditable="true"], textarea, [role="textbox"]') ||
-    Array.from(document.querySelectorAll('div, li, article, p, span'))
-      .some((node) => {
-        const rect = node.getBoundingClientRect();
-        const text = textOf(node);
-        return text &&
-          rect.width >= 80 &&
-          rect.height >= 18 &&
-          rect.left >= window.innerWidth * 0.28;
-      });
-
-  return JSON.stringify({
-    isSyncingMessages,
-    hasConversationSurface: hasConversationList || hasMessageSurface,
-    title: document.title || '',
-  });
-})()
-''',
-      );
-
-      final decoded = jsonDecode(result?.toString() ?? '{}');
-      if (decoded is! Map) return null;
-      return _ZaloPageState(
-        isSyncingMessages: decoded['isSyncingMessages'] == true,
-        hasConversationSurface: decoded['hasConversationSurface'] == true,
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<int> _syncVisibleConversations() async {
-    final webController = _controller;
-    if (webController == null) return 0;
-
-    try {
-      final result = await webController.evaluateJavascript(
-        source: r'''
-(() => {
-  function textOf(node) {
-    return (node?.innerText || node?.textContent || '').trim();
-  }
-
-  const candidates = Array.from(document.querySelectorAll('div, li, a, section'))
-    .filter((node) => {
-      const rect = node.getBoundingClientRect();
-      if (rect.width < 180 || rect.height < 44 || rect.height > 140) return false;
-      if (rect.left > window.innerWidth * 0.45) return false;
-      if (rect.top < -10 || rect.bottom > window.innerHeight + 20) return false;
-      const lines = textOf(node)
-        .split('\\n')
-        .map((line) => line.trim())
-        .filter(Boolean);
-      return lines.length >= 2;
-    });
-
-  const seen = new Set();
-  const items = [];
-
-  for (const node of candidates) {
-    const lines = textOf(node)
-      .split('\\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
-
-    const title = lines[0] || '';
-    const lastMessage = lines.find((line) => line !== title) || '';
-
-    if (!title || !lastMessage) continue;
-    if (seen.has(title)) continue;
-    seen.add(title);
-
-    const badgeTexts = Array.from(node.querySelectorAll('*'))
-      .map((child) => textOf(child))
-      .filter((value) => /^\\d+\$/.test(value));
-    const unreadCount = badgeTexts.length > 0 ? Number(badgeTexts[badgeTexts.length - 1]) : 0;
-
-    items.push({
-      id: title
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+\$/g, ''),
-      title,
-      avatarUrl: '',
-      lastMessage,
-      lastMessageAt: new Date().toISOString(),
-      unreadCount,
-      isNotifying: unreadCount > 0,
-    });
-  }
-
-  return JSON.stringify(items.slice(0, 50));
-})()
-''',
-      );
-
-      final raw = result?.toString() ?? '[]';
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return 0;
-
-      final conversations = decoded
-          .whereType<Map>()
-          .map((item) {
-            final title = _normalizeConversationTitle(
-              (item['title'] ?? '').toString(),
-            );
-            final lastMessage = _normalizeMessageText(
-              (item['lastMessage'] ?? '').toString(),
-            );
-            final lastMessageAt =
-                DateTime.tryParse(item['lastMessageAt']?.toString() ?? '') ??
-                    DateTime.now();
-            return Conversation(
-              id: _conversationIdFromTitle(title),
-              title: title,
-              avatarUrl: (item['avatarUrl'] ?? '').toString(),
-              lastMessage: lastMessage,
-              lastMessageAt: lastMessageAt,
-              unreadCount: item['unreadCount'] as int? ?? 0,
-              isNotifying: item['isNotifying'] == true,
-            );
-          })
-          .where((item) => item.id.isNotEmpty && item.title.isNotEmpty)
-          .toList();
-
-      if (conversations.isEmpty) return 0;
-
-      final conversationsController =
-          ref.read(conversationsControllerProvider.notifier);
-      for (final conversation in conversations) {
-        await conversationsController.upsert(conversation);
-      }
-      return conversations.length;
-    } catch (error) {
-      if (!mounted) return 0;
-      setState(() {
-        _lastError = 'Đồng bộ hội thoại thất bại: $error';
-        _statusMessage = 'Đã đăng nhập nhưng chưa đồng bộ được hội thoại.';
-      });
-      return 0;
-    }
-  }
-
-  Future<void> _injectBridgeListener({bool updateStatus = true}) async {
-    final controller = _controller;
-    if (controller == null) return;
-
-    try {
-      await controller.evaluateJavascript(source: zaloInjectedScript);
-      if (!mounted) return;
-      if (updateStatus) {
-        setState(() {
-          _bridgeInstalled = true;
-          _statusMessage =
-              'Đã kết nối listener Zalo. Chờ tin nhắn và đồng bộ hội thoại.';
-        });
-      }
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _lastError = 'Không thể gắn listener Zalo: $error';
-        _statusMessage = 'Đã đăng nhập nhưng chưa gắn được listener.';
-      });
-    }
-  }
-
-  Future<void> _upsertConversationFromPayload(
-      Map<String, dynamic> payload) async {
-    final title = _normalizeConversationTitle(
-      (payload['conversationTitle'] ?? '').toString(),
+    return const ZaloWebCommandResult(
+      success: false,
+      message: 'Cần đăng nhập Zalo bằng màn QR trước khi thao tác tin nhắn.',
     );
-    final message = _normalizeMessageText(
-      (payload['messageText'] ?? '').toString(),
-    );
-    if (!_isMeaningfulPayload(title, message)) return;
-
-    final timestamp = payload['timestamp'];
-    final createdAt = timestamp is int
-        ? DateTime.fromMillisecondsSinceEpoch(timestamp)
-        : DateTime.now();
-
-    await ref.read(conversationsControllerProvider.notifier).upsert(
-          Conversation(
-            id: _slugify(title),
-            title: title,
-            avatarUrl: '',
-            lastMessage: message,
-            lastMessageAt: createdAt,
-            unreadCount: 1,
-            isNotifying: true,
-          ),
-        );
-  }
-
-  Future<void> _upsertMessageFromPayload(Map<String, dynamic> payload) async {
-    final title = _normalizeConversationTitle(
-      (payload['conversationTitle'] ?? '').toString(),
-    );
-    final text =
-        _normalizeMessageText((payload['messageText'] ?? '').toString());
-    if (!_isMeaningfulPayload(title, text)) return;
-
-    final timestamp = payload['timestamp'];
-    final createdAt = timestamp is int
-        ? DateTime.fromMillisecondsSinceEpoch(timestamp)
-        : DateTime.now();
-    final conversationId = _slugify(title);
-    final isOutgoing = payload['isOutgoing'] == true;
-
-    await ref.read(conversationMessagesControllerProvider.notifier).upsert(
-          ConversationMessage(
-            id: _buildMessageId(conversationId, text, createdAt),
-            conversationId: conversationId,
-            conversationTitle: title,
-            text: text,
-            createdAt: createdAt,
-            isOutgoing: isOutgoing,
-          ),
-        );
-  }
-
-  Future<int> _syncVisibleMessages() async {
-    final controller = _controller;
-    if (controller == null) return 0;
-
-    try {
-      final result = await controller.evaluateJavascript(
-        source: '''
-(() => {
-  function textOf(node) {
-    return (node?.innerText || node?.textContent || '').trim();
-  }
-
-  function slugify(value) {
-    return value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+\$/g, '');
-  }
-
-  const heading = document.querySelector('h1, h2, h3, [role="heading"], .title, .name');
-  const conversationTitle = textOf(heading) || document.title || 'Hội thoại Zalo';
-  const seen = new Set();
-  const items = [];
-
-  const nodes = Array.from(document.querySelectorAll('div, li, article, p, span'))
-    .filter((node) => {
-      const rect = node.getBoundingClientRect();
-      if (rect.width < 80 || rect.height < 18 || rect.height > 240) return false;
-      if (rect.left < window.innerWidth * 0.28) return false;
-      if (rect.top < -20 || rect.bottom > window.innerHeight + 20) return false;
-      const text = textOf(node);
-      if (!text || text.length > 1200) return false;
-      const lines = text.split('\\n').map((line) => line.trim()).filter(Boolean);
-      if (lines.length === 0 || lines.length > 8) return false;
-      if (text === conversationTitle) return false;
-      return true;
-    });
-
-  for (const node of nodes) {
-    const rect = node.getBoundingClientRect();
-    const text = textOf(node);
-    const normalized = text.replace(/\\s+/g, ' ').trim();
-    const key = normalized + '|' + Math.round(rect.top);
-    if (seen.has(key)) continue;
-    seen.add(key);
-
-    items.push({
-      id: slugify(conversationTitle) + '-' + items.length,
-      conversationId: slugify(conversationTitle),
-      conversationTitle,
-      text: normalized,
-      timestamp: Date.now() - (nodes.length - items.length) * 1000,
-      isOutgoing: rect.left > window.innerWidth * 0.58,
-    });
-  }
-
-  return JSON.stringify(items.slice(-80));
-})()
-''',
-      );
-
-      final raw = result?.toString() ?? '[]';
-      final decoded = jsonDecode(raw);
-      if (decoded is! List || decoded.isEmpty) return 0;
-
-      final messages = decoded
-          .whereType<Map>()
-          .map((item) {
-            final title = (item['conversationTitle'] ?? '').toString().trim();
-            final text = _normalizeMessageText((item['text'] ?? '').toString());
-            final timestamp = item['timestamp'];
-            final createdAt = timestamp is int
-                ? DateTime.fromMillisecondsSinceEpoch(timestamp)
-                : DateTime.now();
-            final conversationId = _conversationIdFromTitle(title);
-            return ConversationMessage(
-              id: _buildMessageId(conversationId, text, createdAt),
-              conversationId: conversationId,
-              conversationTitle: _normalizeConversationTitle(title),
-              text: text,
-              createdAt: createdAt,
-              isOutgoing: item['isOutgoing'] == true,
-            );
-          })
-          .where(
-            (item) =>
-                item.conversationId.isNotEmpty &&
-                item.conversationTitle.isNotEmpty &&
-                item.text.isNotEmpty &&
-                _isMeaningfulPayload(item.conversationTitle, item.text),
-          )
-          .toList();
-
-      if (messages.isEmpty) return 0;
-
-      await ref
-          .read(conversationMessagesControllerProvider.notifier)
-          .replaceForConversation(messages.first.conversationId, messages);
-      return messages.length;
-    } catch (error) {
-      if (!mounted) return 0;
-      setState(() {
-        _lastError = 'Đồng bộ danh sách tin nhắn thất bại: $error';
-      });
-      return 0;
-    }
-  }
-
-  String? _hostOf(String? value) {
-    final raw = value?.trim();
-    if (raw == null || raw.isEmpty) return null;
-    final uri = Uri.tryParse(raw);
-    final host = uri?.host.trim();
-    if (host == null || host.isEmpty) return null;
-    return host;
-  }
-
-  String _slugify(String input) {
-    final asciiSlug = input
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '');
-    return asciiSlug.isNotEmpty ? asciiSlug : _conversationIdFromTitle(input);
-  }
-
-  String _conversationIdFromTitle(String input) {
-    final normalized = _normalizeConversationTitle(input).toLowerCase();
-    if (normalized.isEmpty) return '';
-    return 'zalo-${base64Url.encode(utf8.encode(normalized)).replaceAll('=', '')}';
-  }
-
-  String _normalizeConversationTitle(String input) {
-    final value = input
-        .replaceFirst(RegExp(r'^Zalo\s*-\s*', caseSensitive: false), '')
-        .replaceFirst(RegExp(r'^\s*Zalo\s*', caseSensitive: false), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    return value;
-  }
-
-  String _normalizeMessageText(String input) {
-    return input.replaceAll(RegExp(r'\s+'), ' ').trim();
-  }
-
-  bool _isMeaningfulPayload(String title, String text) {
-    final normalizedTitle = _normalizeMessageText(title).toLowerCase();
-    final normalizedText = _normalizeMessageText(text).toLowerCase();
-    if (normalizedTitle.isEmpty || normalizedText.isEmpty) return false;
-    if (normalizedTitle == 'zalo web') return false;
-    if (normalizedText == normalizedTitle) return false;
-    if (normalizedText.length < 2 || normalizedText.length > 1200) return false;
-
-    const blocked = [
-      'đồng bộ ngay',
-      'đồng bộ tin nhắn',
-      'phân loại',
-      'chưa có tin nhắn',
-      'danh sách tin nhắn',
-      'đang thông báo',
-      'chưa đọc:',
-      'cập nhật lúc',
-      'my documents',
-      'liên kết tài khoản',
-      'mở trang đăng nhập',
-      'tải lại',
-      'nhấn để đồng bộ ngay',
-      'zalo web của bạn hiện chưa có đầy đủ',
-    ];
-
-    return !blocked.any(normalizedText.contains);
-  }
-
-  String _buildMessageId(
-    String conversationId,
-    String text,
-    DateTime createdAt,
-  ) {
-    final normalized =
-        text.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
-    final sample =
-        normalized.length > 48 ? normalized.substring(0, 48) : normalized;
-    return '$conversationId-${createdAt.millisecondsSinceEpoch}-$sample';
   }
 }
 
-class _ZaloPageState {
-  const _ZaloPageState({
-    required this.isSyncingMessages,
-    required this.hasConversationSurface,
+class _QrHeader extends StatelessWidget {
+  const _QrHeader({required this.onBack});
+
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 64,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton(
+              onPressed: onBack,
+              padding: const EdgeInsets.only(left: 20),
+              icon: const Icon(
+                Icons.arrow_back_ios_new_rounded,
+                color: AppTheme.textPrimary,
+                size: 28,
+              ),
+            ),
+          ),
+          const Text(
+            'Đăng nhập Zalo',
+            style: TextStyle(
+              color: AppTheme.textPrimary,
+              fontSize: 25,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QrProgressSteps extends StatelessWidget {
+  const _QrProgressSteps({
+    required this.scanned,
+    required this.loggedIn,
   });
 
-  final bool isSyncingMessages;
-  final bool hasConversationSurface;
+  final bool scanned;
+  final bool loggedIn;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _StepNumber(number: '1', active: true, outlined: false),
+        _StepLine(active: scanned || loggedIn),
+        const _StepNumber(number: '2', active: false, outlined: true),
+        _StepLine(active: loggedIn),
+        const _StepNumber(number: '3', active: false, outlined: true),
+        const SizedBox(width: 0),
+      ],
+    );
+  }
+}
+
+class _StepLine extends StatelessWidget {
+  const _StepLine({required this.active});
+
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Container(
+        width: 54,
+        height: 3,
+        color: active ? AppTheme.textPrimary : const Color(0xFF5D6370),
+      ),
+    );
+  }
+}
+
+class _StepNumber extends StatelessWidget {
+  const _StepNumber({
+    required this.number,
+    required this.active,
+    required this.outlined,
+  });
+
+  final String number;
+  final bool active;
+  final bool outlined;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!outlined) {
+      return SizedBox(
+        width: 42,
+        child: Column(
+          children: [
+            SizedBox(
+              height: 42,
+              child: Center(
+                child: Text(
+                  number,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final isScan = number == '2';
+    return SizedBox(
+      width: 48,
+      child: Column(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: active ? AppTheme.textPrimary : const Color(0xFF5D6370),
+                width: 3,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              number,
+              style: TextStyle(
+                color: active ? AppTheme.textPrimary : const Color(0xFF5D6370),
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            isScan ? 'Scan' : 'Login',
+            style: const TextStyle(
+              color: Color(0xFF5D6370),
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ZaloQrPreview extends StatelessWidget {
   const _ZaloQrPreview({
+    required this.engine,
+    required this.qrDataUrl,
+    required this.qrImageUrl,
+    required this.isReady,
+    required this.statusMessage,
+    required this.errorMessage,
+    required this.isExpired,
+    required this.onReload,
+  });
+
+  final Widget engine;
+  final String? qrDataUrl;
+  final String? qrImageUrl;
+  final bool isReady;
+  final String statusMessage;
+  final String? errorMessage;
+  final bool isExpired;
+  final VoidCallback onReload;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 254,
+      height: 254,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned(
+              left: -333,
+              top: -333,
+              width: 920,
+              height: 920,
+              child: IgnorePointer(
+                child: engine,
+              ),
+            ),
+            if (isReady && errorMessage == null)
+              ColoredBox(
+                color: Colors.white,
+                child: _QrImage(
+                  dataUrl: qrDataUrl,
+                  imageUrl: qrImageUrl,
+                ),
+              ),
+            if (!isReady || errorMessage != null || isExpired)
+              ColoredBox(
+                color: Colors.white.withValues(alpha: isReady ? 0.92 : 1),
+                child: _QrLoadingStatus(
+                  statusMessage: statusMessage,
+                  errorMessage: errorMessage ??
+                      (isExpired
+                          ? 'QR đã hết hạn. Bấm Làm mới QR để lấy mã mới.'
+                          : null),
+                  onReload: onReload,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QrImage extends StatelessWidget {
+  const _QrImage({
     required this.dataUrl,
     required this.imageUrl,
-    required this.sourceType,
-    required this.capturedAt,
-    required this.isExpired,
-    required this.isScanned,
-    required this.scanUsername,
-    required this.scanAvatarUrl,
-    required this.onRefreshQr,
   });
 
   final String? dataUrl;
   final String? imageUrl;
-  final String? sourceType;
-  final DateTime? capturedAt;
-  final bool isExpired;
-  final bool isScanned;
-  final String? scanUsername;
-  final String? scanAvatarUrl;
-  final VoidCallback onRefreshQr;
 
   @override
   Widget build(BuildContext context) {
-    final image = isScanned && scanAvatarUrl != null
-        ? Image.network(scanAvatarUrl!, fit: BoxFit.cover)
-        : _buildQrImage();
-    if (image == null) return const SizedBox.shrink();
-
-    final capturedText = capturedAt == null
-        ? 'QR tự động'
-        : 'QR tự động • ${capturedAt!.hour.toString().padLeft(2, '0')}:${capturedAt!.minute.toString().padLeft(2, '0')}';
-    final title = isScanned
-        ? 'Đã quét QR'
-        : isExpired
-            ? 'QR đã hết hạn'
-            : 'Quét QR để đăng nhập';
-    final subtitle = isScanned
-        ? (scanUsername == null
-            ? 'Chờ xác nhận đăng nhập trên Zalo'
-            : 'Chờ $scanUsername xác nhận trên Zalo')
-        : isExpired
-            ? 'Chọn lấy mã mới để tiếp tục đăng nhập'
-            : 'QR thường hết hạn sau khoảng 2 phút.';
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.primary.withValues(alpha: 0.35),
-        ),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox.square(
-              dimension: 112,
-              child: ColoredBox(
-                color: Colors.white,
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: image,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.black,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '$capturedText${sourceType == null ? '' : ' (${sourceType!})'}',
-                  style: const TextStyle(
-                    color: Colors.black54,
-                    fontSize: 12,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  subtitle,
-                  style: const TextStyle(
-                    color: Colors.black87,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (isExpired) ...[
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 34,
-                    child: FilledButton(
-                      onPressed: onRefreshQr,
-                      child: const Text('Lấy mã mới'),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget? _buildQrImage() {
     final data = dataUrl;
-    if (data != null && data.isNotEmpty) {
-      try {
-        const marker = 'base64,';
-        final index = data.indexOf(marker);
-        final raw = index >= 0 ? data.substring(index + marker.length) : data;
-        final bytes = base64Decode(raw);
-        if (data.startsWith('data:image/svg+xml')) {
-          return SvgPicture.memory(bytes, fit: BoxFit.contain);
+    if (data != null && data.startsWith('data:image')) {
+      final commaIndex = data.indexOf(',');
+      if (commaIndex > 0) {
+        final meta = data.substring(0, commaIndex).toLowerCase();
+        final payload = data.substring(commaIndex + 1);
+        final bytes = base64Decode(payload);
+        if (meta.contains('svg')) {
+          return SvgPicture.memory(
+            bytes,
+            fit: BoxFit.contain,
+          );
         }
-        return Image.memory(bytes, fit: BoxFit.contain, gaplessPlayback: true);
-      } catch (_) {
-        return null;
+        return Image.memory(
+          bytes,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          filterQuality: FilterQuality.none,
+        );
       }
     }
 
     final url = imageUrl;
     if (url != null && url.isNotEmpty) {
-      return Image.network(url, fit: BoxFit.contain, gaplessPlayback: true);
+      return Image.network(
+        url,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.none,
+      );
     }
 
-    return null;
+    return const SizedBox.shrink();
   }
 }
 
-class _StepLine extends StatelessWidget {
-  const _StepLine({
-    required this.so,
-    required this.noiDung,
+class _QrLoadingStatus extends StatelessWidget {
+  const _QrLoadingStatus({
+    required this.statusMessage,
+    required this.errorMessage,
+    required this.onReload,
   });
 
-  final String so;
-  final String noiDung;
+  final String statusMessage;
+  final String? errorMessage;
+  final VoidCallback onReload;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Container(
-          width: 24,
-          height: 24,
-          decoration: BoxDecoration(
-            color: AppTheme.primary.withValues(alpha: 0.16),
-            borderRadius: BorderRadius.circular(999),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            so,
-            style: const TextStyle(
-              color: AppTheme.textPrimary,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
+        const SizedBox(
+          width: 34,
+          height: 34,
+          child: CircularProgressIndicator(strokeWidth: 3),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          errorMessage ?? statusMessage,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.black87,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
           ),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            noiDung,
-            style: Theme.of(context).textTheme.bodyMedium,
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 40,
+          child: FilledButton.icon(
+            onPressed: onReload,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF2196F3),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: Text(errorMessage == null ? 'Làm mới QR' : 'Tải lại QR'),
           ),
         ),
       ],
     );
   }
 }
+
+const String _desktopEnvironmentScript = r'''
+(() => {
+  try {
+    const define = (target, prop, value) => {
+      try {
+        Object.defineProperty(target, prop, {
+          get: () => value,
+          configurable: true
+        });
+      } catch (_) {}
+    };
+
+    define(window, 'innerWidth', 1366);
+    define(window, 'innerHeight', 900);
+    define(window, 'outerWidth', 1366);
+    define(window, 'outerHeight', 900);
+    define(window, 'devicePixelRatio', 1);
+    define(screen, 'width', 1366);
+    define(screen, 'height', 900);
+    define(screen, 'availWidth', 1366);
+    define(screen, 'availHeight', 860);
+    define(navigator, 'platform', 'MacIntel');
+    define(navigator, 'maxTouchPoints', 0);
+    window.__zautoUseDirectQrApi = true;
+    window.__zautoBlockNativeQrGenerate = true;
+
+    let viewport = document.querySelector('meta[name="viewport"]');
+    if (!viewport) {
+      viewport = document.createElement('meta');
+      viewport.setAttribute('name', 'viewport');
+      document.head.appendChild(viewport);
+    }
+    viewport.setAttribute(
+      'content',
+      'width=1366, initial-scale=1, minimum-scale=1, maximum-scale=1'
+    );
+
+    if (window.__zautoBlockNativeQrGenerate === true && !window.__zautoEarlyQrGenerateGuardInstalled) {
+      window.__zautoEarlyQrGenerateGuardInstalled = true;
+      const isQrGenerateUrl = (input) => {
+        try {
+          const url = String(input && input.url ? input.url : input || '');
+          return url.includes('/account/authen/qr/generate') ||
+            url.includes('/authen/qr/generate');
+        } catch (_) {
+          return false;
+        }
+      };
+
+      const blockedQrGenerateBody = JSON.stringify({
+        error_code: -9001,
+        error_message: 'blocked duplicate qr generate',
+        data: null
+      });
+
+      const hasZautoQrHeader = (init) => {
+        try {
+          const headers = init && init.headers ? init.headers : {};
+          if (headers instanceof Headers) {
+            return headers.get('X-Zauto-QR') === '1';
+          }
+          if (Array.isArray(headers)) {
+            return headers.some((entry) =>
+              Array.isArray(entry) &&
+              String(entry[0]).toLowerCase() === 'x-zauto-qr' &&
+              String(entry[1]) === '1'
+            );
+          }
+          return String(headers['X-Zauto-QR'] || headers['x-zauto-qr'] || '') === '1';
+        } catch (_) {
+          return false;
+        }
+      };
+
+      const nativeFetch = window.fetch;
+      if (nativeFetch) {
+        window.fetch = function(input, init) {
+          if (isQrGenerateUrl(input) && !hasZautoQrHeader(init)) {
+            return Promise.resolve(new Response(blockedQrGenerateBody, {
+              status: 200,
+              headers: { 'Content-Type': 'application/json;charset=utf-8' }
+            }));
+          }
+          return nativeFetch.apply(this, arguments);
+        };
+      }
+
+      const nativeOpen = XMLHttpRequest.prototype.open;
+      const nativeSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__zautoIsQrGenerate = isQrGenerateUrl(url);
+        this.__zautoAllowedQrGenerate = false;
+        return nativeOpen.apply(this, arguments);
+      };
+      const nativeSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
+      XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
+        if (String(name).toLowerCase() === 'x-zauto-qr' && String(value) === '1') {
+          this.__zautoAllowedQrGenerate = true;
+        }
+        return nativeSetRequestHeader.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function() {
+        if (this.__zautoIsQrGenerate && !this.__zautoAllowedQrGenerate) {
+          try {
+            Object.defineProperty(this, 'readyState', { get: () => 4, configurable: true });
+            Object.defineProperty(this, 'status', { get: () => 200, configurable: true });
+            Object.defineProperty(this, 'responseText', {
+              get: () => blockedQrGenerateBody,
+              configurable: true
+            });
+            Object.defineProperty(this, 'response', {
+              get: () => blockedQrGenerateBody,
+              configurable: true
+            });
+            this.dispatchEvent(new Event('readystatechange'));
+            this.dispatchEvent(new Event('load'));
+            this.dispatchEvent(new Event('loadend'));
+          } catch (_) {
+            try { this.abort(); } catch (_) {}
+          }
+          return;
+        }
+        return nativeSend.apply(this, arguments);
+      };
+    }
+  } catch (_) {}
+})();
+''';
+
+const String _qrExtractorScript = r'''
+(() => {
+  if (window.__zautoQrExtractorInstalled) {
+    try {
+      window.__zautoQrObserver && window.__zautoQrObserver.disconnect();
+    } catch (_) {}
+  }
+  window.__zautoQrExtractorInstalled = true;
+
+  function post(payload) {
+    try {
+      window.flutter_inappwebview.callHandler('onZautoQrExtracted', payload);
+    } catch (_) {}
+  }
+
+  function postDebug(payload) {
+    try {
+      window.flutter_inappwebview.callHandler('onZautoQrDebug', payload);
+    } catch (_) {}
+  }
+
+  function snapshot(reason, extra) {
+    try {
+      const bodyText = (document.body?.innerText || '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 90);
+      postDebug(Object.assign({
+        reason,
+        url: location.href,
+        text: bodyText,
+        counts: {
+          qrContainer: document.querySelectorAll('.qr-container').length,
+          qrcode: document.querySelectorAll('.qrcode').length,
+          svg: document.querySelectorAll('svg').length,
+          img: document.querySelectorAll('img').length,
+          canvas: document.querySelectorAll('canvas').length
+        },
+        viewport: {
+          inner: window.innerWidth + 'x' + window.innerHeight,
+          screen: screen.width + 'x' + screen.height,
+          dpr: window.devicePixelRatio,
+          touch: navigator.maxTouchPoints,
+          platform: navigator.platform
+        }
+      }, extra || {}));
+    } catch (_) {}
+  }
+
+  function installApiDebugHooks() {
+    if (window.__zautoQrApiDebugHooksInstalled) return;
+    window.__zautoQrApiDebugHooksInstalled = true;
+
+    function handleQrApiText(url, status, text) {
+      snapshot('QR API', {
+        api: status + ' ' + String(url || '').split('/account/').pop() + ' ' + String(text || '').slice(0, 120)
+      });
+
+      try {
+        const json = JSON.parse(String(text || ''));
+        const data = json && json.data ? json.data : {};
+        if (
+          String(url || '').includes('/authen/qr/generate') &&
+          json.error_code === 0 &&
+          data.image
+        ) {
+          window.__zautoQrCode = data.code || window.__zautoQrCode || '';
+          window.__zautoQrToken = data.token || window.__zautoQrToken || '';
+          post({
+            dataUrl: data.image,
+            imageUrl: '',
+            scanned: false,
+            api: true,
+            nativeFlow: true,
+            code: window.__zautoQrCode,
+            token: window.__zautoQrToken
+          });
+          snapshot('qr-native-api-ready', {
+            api: status + ' /authen/qr/generate error_code=0 code=' + String(window.__zautoQrCode).slice(0, 16)
+          });
+          window.__zautoStartQrPolling?.();
+          return;
+        }
+
+        if (
+          String(url || '').includes('/authen/qr/waiting-scan') &&
+          json.error_code === 0
+        ) {
+          post({ dataUrl: '', imageUrl: '', scanned: true });
+          return;
+        }
+
+        if (
+          String(url || '').includes('/authen/qr/waiting-confirm') &&
+          json.error_code === 0
+        ) {
+          post({ dataUrl: '', imageUrl: '', scanned: true, loggedIn: false });
+        }
+      } catch (_) {}
+    }
+
+    function isQrAuthenUrl(url) {
+      const value = String(url || '');
+      return value.includes('/account/authen/qr/') ||
+        value.includes('/authen/qr/');
+    }
+
+    try {
+      const nativeFetch = window.fetch;
+      if (nativeFetch) {
+        window.fetch = function(input, init) {
+          const url = String(input && input.url ? input.url : input);
+          return nativeFetch.apply(this, arguments).then((response) => {
+            if (isQrAuthenUrl(url)) {
+              try {
+                response.clone().text().then((text) => {
+                  handleQrApiText(url, response.status, text);
+                });
+              } catch (_) {}
+            }
+            return response;
+          });
+        };
+      }
+    } catch (_) {}
+
+    try {
+      const nativeOpen = XMLHttpRequest.prototype.open;
+      const nativeSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__zautoQrUrl = String(url || '');
+        return nativeOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function() {
+        if (isQrAuthenUrl(this.__zautoQrUrl)) {
+          this.addEventListener('loadend', () => {
+            handleQrApiText(this.__zautoQrUrl, this.status, this.responseText);
+          });
+        }
+        return nativeSend.apply(this, arguments);
+      };
+    } catch (_) {}
+  }
+
+  installApiDebugHooks();
+
+  window.__zautoFetchQrApi = async function() {
+    if (window.__zautoLoginComplete) return true;
+    if (window.__zautoQrCode && window.__zautoQrToken) return true;
+    if (window.__zautoQrApiPending) return false;
+    if (location.hostname !== 'id.zalo.me') return false;
+    window.__zautoQrApiPending = true;
+    try {
+      snapshot('fetch-qr-api');
+      const response = await fetch('/account/authen/qr/generate', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-Zauto-QR': '1'
+        },
+        body: 'type=device&continue=https%3A%2F%2Fzalo.me%2Fpc&v='
+      });
+      const text = await response.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch (_) {}
+
+      if (json && json.error_code === 0 && json.data && json.data.image) {
+        window.__zautoQrApiPending = false;
+        window.__zautoStopQrPolling?.();
+        window.__zautoQrCode = json.data.code || '';
+        window.__zautoQrToken = json.data.token || '';
+        post({
+          dataUrl: json.data.image,
+          imageUrl: '',
+          scanned: false,
+          api: true,
+          code: window.__zautoQrCode,
+          token: window.__zautoQrToken
+        });
+        snapshot('qr-api-ready', {
+          api: '200 /authen/qr/generate error_code=0 code=' + String(window.__zautoQrCode).slice(0, 16)
+        });
+        window.__zautoStartQrPolling?.();
+        return true;
+      }
+
+      snapshot('qr-api-error', {
+        api: response.status + ' /authen/qr/generate ' + text.slice(0, 160)
+      });
+      window.__zautoQrApiPending = false;
+      return false;
+    } catch (error) {
+      snapshot('qr-api-exception', { api: String(error).slice(0, 160) });
+      window.__zautoQrApiPending = false;
+      return false;
+    }
+  };
+
+  function qrBody(extra) {
+    const params = new URLSearchParams();
+    params.set('code', window.__zautoQrCode || '');
+    params.set('token', window.__zautoQrToken || '');
+    params.set('type', 'device');
+    params.set('continue', 'https://chat.zalo.me/');
+    params.set('v', '');
+    for (const [key, value] of Object.entries(extra || {})) {
+      if (value !== undefined && value !== null) {
+        params.set(key, String(value));
+      }
+    }
+    return params.toString();
+  }
+
+  async function postQrStatus(path, extra) {
+    const response = await fetch('/account/authen/qr/' + path, {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Accept': 'application/json, text/plain, */*',
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: qrBody(extra)
+    });
+    const text = await response.text();
+    let json = null;
+    try {
+      json = JSON.parse(text);
+    } catch (_) {}
+    snapshot('qr-' + path, {
+      api: response.status + ' /authen/qr/' + path + ' ' + text.slice(0, 160)
+    });
+    return json || { error_code: -9999, error_message: text };
+  }
+
+  function hasLoggedInCookies() {
+    try {
+      const cookies = document.cookie || '';
+      return cookies.includes('zpsid') || cookies.includes('zpw_sek');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function verifyChatSession() {
+    try {
+      await fetch('/account/checksession?continue=https%3A%2F%2Fchat.zalo.me%2Findex.html', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'Accept': 'application/json, text/plain, */*' }
+      });
+    } catch (_) {}
+
+    if (hasLoggedInCookies()) {
+      post({
+        dataUrl: '',
+        imageUrl: '',
+        scanned: true,
+        loggedIn: true,
+        chatUid: window.__zautoQrChatUid || ''
+      });
+      try {
+        location.href = 'https://chat.zalo.me/';
+      } catch (_) {}
+      return true;
+    }
+    return false;
+  }
+
+  function findDeepValue(source, keys) {
+    const wanted = new Set(keys.map((key) => String(key).toLowerCase()));
+    const seen = new WeakSet();
+    function walk(value) {
+      if (!value || typeof value !== 'object') return '';
+      if (seen.has(value)) return '';
+      seen.add(value);
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          const found = walk(item);
+          if (found) return found;
+        }
+        return '';
+      }
+      for (const [key, nested] of Object.entries(value)) {
+        if (wanted.has(String(key).toLowerCase()) && nested !== null && nested !== undefined) {
+          const text = String(nested);
+          if (text) return text;
+        }
+      }
+      for (const nested of Object.values(value)) {
+        const found = walk(nested);
+        if (found) return found;
+      }
+      return '';
+    }
+    return walk(source);
+  }
+
+  async function fetchJsonArtifact(label, url) {
+    try {
+      const response = await fetch(url, {
+        method: 'GET',
+        credentials: 'include',
+        headers: {
+          'Accept': 'application/json, text/plain, */*',
+          'X-Requested-With': 'XMLHttpRequest'
+        }
+      });
+      const text = await response.text();
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch (_) {}
+      snapshot('zca-' + label, {
+        api: response.status + ' ' + url + ' ' + text.slice(0, 220)
+      });
+      return {
+        ok: response.ok,
+        status: response.status,
+        url,
+        text: text.slice(0, 4000),
+        json
+      };
+    } catch (error) {
+      snapshot('zca-' + label + '-exception', {
+        api: url + ' ' + String(error).slice(0, 220)
+      });
+      return {
+        ok: false,
+        status: 0,
+        url,
+        error: String(error)
+      };
+    }
+  }
+
+  async function collectZcaCredentials(confirmData) {
+    const artifacts = {
+      source: 'id.zalo.me-qr-confirm',
+      collectedAt: new Date().toISOString(),
+      chatUid: confirmData.chatUid || confirmData.chat_uid || confirmData.uid || window.__zautoQrChatUid || '',
+      confirmData: confirmData || {},
+      cookies: document.cookie || '',
+      endpoints: {}
+    };
+
+    artifacts.endpoints.idLoginInfo =
+      await fetchJsonArtifact('id-logininfo', 'https://id.zalo.me/account/logininfo');
+    artifacts.endpoints.wpaLoginInfo =
+      await fetchJsonArtifact('wpa-logininfo', 'https://wpa.chat.zalo.me/api/login/getLoginInfo');
+    artifacts.endpoints.wpaServerInfo =
+      await fetchJsonArtifact('wpa-serverinfo', 'https://wpa.chat.zalo.me/api/login/getServerInfo');
+
+    const searchRoot = {
+      confirmData,
+      idLoginInfo: artifacts.endpoints.idLoginInfo.json,
+      wpaLoginInfo: artifacts.endpoints.wpaLoginInfo.json,
+      wpaServerInfo: artifacts.endpoints.wpaServerInfo.json
+    };
+    artifacts.imei = findDeepValue(searchRoot, ['imei', 'deviceId', 'device_id']);
+    artifacts.secretKey = findDeepValue(searchRoot, ['secretKey', 'secret_key', 'skey', 'key']);
+    artifacts.zpwSek = findDeepValue(searchRoot, ['zpw_sek', 'zpwSek']);
+    artifacts.zpwEnk = findDeepValue(searchRoot, ['zpw_enk', 'zpwEnk']);
+    artifacts.zcid = findDeepValue(searchRoot, ['zcid']);
+    artifacts.zcidExt = findDeepValue(searchRoot, ['zcid_ext', 'zcidExt']);
+    artifacts.signKey = findDeepValue(searchRoot, ['signkey', 'signKey']);
+
+    snapshot('zca-credentials-candidate', {
+      api: JSON.stringify({
+        chatUid: artifacts.chatUid,
+        hasImei: !!artifacts.imei,
+        hasSecretKey: !!artifacts.secretKey,
+        hasZpwSek: !!artifacts.zpwSek,
+        hasZpwEnk: !!artifacts.zpwEnk,
+        hasZcid: !!artifacts.zcid,
+        endpointStatuses: {
+          idLoginInfo: artifacts.endpoints.idLoginInfo.status,
+          wpaLoginInfo: artifacts.endpoints.wpaLoginInfo.status,
+          wpaServerInfo: artifacts.endpoints.wpaServerInfo.status
+        }
+      })
+    });
+    return artifacts;
+  }
+
+  async function pollWaitingConfirm(gToken) {
+    if (window.__zautoQrPollingStopped) return;
+    try {
+      const json = await postQrStatus('waiting-confirm', {
+        gToken: gToken || '',
+        gAction: 'CONFIRM_QR',
+        continue: 'https://chat.zalo.me/'
+      });
+      const data = json && json.data ? json.data : {};
+      const statusText = String(
+        data.status || data.state || data.result || json.error_message || ''
+      ).toUpperCase();
+
+      if (json.error_code === 0) {
+        window.__zautoQrChatUid =
+          data.chatUid || data.chat_uid || data.uid || window.__zautoQrChatUid || '';
+        post({
+          dataUrl: '',
+          imageUrl: '',
+          scanned: true,
+          loggedIn: false,
+          chatUid: window.__zautoQrChatUid || ''
+        });
+        const zcaCredentials = await collectZcaCredentials(data);
+        post({
+          dataUrl: '',
+          imageUrl: '',
+          scanned: true,
+          loggedIn: true,
+          chatUid: window.__zautoQrChatUid || '',
+          confirmToken: data.gToken || data.g_token || data.token || '',
+          zcaCredentials
+        });
+        try {
+          location.href = String(data.url || data.redirect || 'https://chat.zalo.me/');
+        } catch (_) {}
+        return;
+      }
+
+      if (await verifyChatSession()) return;
+
+      if (json.error_code === -14 || statusText.includes('EXPIRED')) {
+        postDebug({ reason: 'qr-expired-confirm', api: JSON.stringify(json).slice(0, 160) });
+        return;
+      }
+    } catch (error) {
+      snapshot('qr-waiting-confirm-exception', { api: String(error).slice(0, 160) });
+    }
+
+    if (!window.__zautoQrPollingStopped) {
+      window.__zautoQrPollTimer = setTimeout(() => pollWaitingConfirm(gToken), 1200);
+    }
+  }
+
+  async function pollWaitingScan() {
+    if (window.__zautoQrPollingStopped) return;
+    if (!window.__zautoQrCode || !window.__zautoQrToken) return;
+    try {
+      const json = await postQrStatus('waiting-scan');
+      const data = json && json.data ? json.data : {};
+      const statusText = String(
+        data.status || data.state || data.result || json.error_message || ''
+      ).toUpperCase();
+
+      if (json.error_code === 0) {
+        const gToken = data.gToken || data.g_token || data.token || '';
+        window.__zautoQrChatUid =
+          data.chatUid || data.chat_uid || data.uid || window.__zautoQrChatUid || '';
+        post({
+          dataUrl: '',
+          imageUrl: '',
+          scanned: true,
+          chatUid: window.__zautoQrChatUid || '',
+          displayName: data.display_name || data.displayName || data.name || '',
+          avatarUrl: data.avatar || data.avatar_url || data.avatarUrl || '',
+          confirmToken: gToken
+        });
+        pollWaitingConfirm(gToken);
+        return;
+      }
+
+      if (await verifyChatSession()) return;
+
+      if (json.error_code === -14 || statusText.includes('EXPIRED')) {
+        postDebug({ reason: 'qr-expired-scan', api: JSON.stringify(json).slice(0, 160) });
+        return;
+      }
+    } catch (error) {
+      snapshot('qr-waiting-scan-exception', { api: String(error).slice(0, 160) });
+    }
+
+    if (!window.__zautoQrPollingStopped) {
+      window.__zautoQrPollTimer = setTimeout(pollWaitingScan, 1200);
+    }
+  }
+
+  window.__zautoStopQrPolling = function() {
+    window.__zautoQrPollingStopped = true;
+    if (window.__zautoQrPollTimer) {
+      clearTimeout(window.__zautoQrPollTimer);
+      window.__zautoQrPollTimer = null;
+    }
+  };
+
+  window.__zautoStartQrPolling = function() {
+    window.__zautoStopQrPolling();
+    window.__zautoQrPollingStopped = false;
+    window.__zautoQrPollTimer = setTimeout(pollWaitingScan, 300);
+  };
+
+  function serializeSvg(svg) {
+    try {
+      const serializer = new XMLSerializer();
+      const clone = svg.cloneNode(true);
+      if (!clone.getAttribute('xmlns')) {
+        clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      }
+      let cssText = '';
+      for (const sheet of Array.from(document.styleSheets)) {
+        try {
+          for (const rule of Array.from(sheet.cssRules || [])) {
+            cssText += rule.cssText + '\n';
+          }
+        } catch (_) {}
+      }
+      if (cssText) {
+        const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+        const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+        style.setAttribute('type', 'text/css');
+        style.textContent = cssText;
+        defs.appendChild(style);
+        clone.insertBefore(defs, clone.firstChild);
+      }
+      const svgString = serializer.serializeToString(clone);
+      return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgString)));
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function rasterizeSvg(svg) {
+    return new Promise((resolve) => {
+      try {
+        const serialized = serializeSvg(svg);
+        if (!serialized) {
+          resolve('');
+          return;
+        }
+
+        const rect = svg.getBoundingClientRect();
+        const size = Math.max(240, Math.ceil(Math.max(rect.width, rect.height)));
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, size, size);
+
+        const image = new Image();
+        image.onload = () => {
+          try {
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, size, size);
+            context.drawImage(image, 0, 0, size, size);
+            resolve(canvas.toDataURL('image/png'));
+          } catch (_) {
+            resolve('');
+          }
+        };
+        image.onerror = () => resolve('');
+        image.src = serialized;
+      } catch (_) {
+        resolve('');
+      }
+    });
+  }
+
+  function extractCanvas(canvas) {
+    try {
+      return canvas.toDataURL('image/png');
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function renderQrOnly(qrElement) {
+    try {
+      const hostId = 'zauto-qr-only-host';
+      let host = document.getElementById(hostId);
+      if (!host) {
+        host = document.createElement('div');
+        host.id = hostId;
+        document.body.appendChild(host);
+      }
+
+      const tag = qrElement.tagName.toUpperCase();
+      let visual;
+      if (tag === 'IMG') {
+        visual = document.createElement('img');
+        visual.src = qrElement.currentSrc || qrElement.src || '';
+        visual.alt = 'QR';
+      } else if (tag === 'CANVAS') {
+        visual = document.createElement('img');
+        visual.src = extractCanvas(qrElement);
+        visual.alt = 'QR';
+      } else {
+        visual = qrElement.cloneNode(true);
+      }
+
+      host.replaceChildren(visual);
+      Object.assign(host.style, {
+        position: 'fixed',
+        inset: '0',
+        width: '100vw',
+        height: '100vh',
+        zIndex: '2147483647',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: '#ffffff',
+        visibility: 'visible',
+        overflow: 'hidden',
+        margin: '0',
+        padding: '0'
+      });
+      Object.assign(visual.style, {
+        display: 'block',
+        width: '100%',
+        height: '100%',
+        maxWidth: '100%',
+        maxHeight: '100%',
+        objectFit: 'contain',
+        background: '#ffffff',
+        visibility: 'visible',
+        opacity: '1',
+        margin: '0',
+        padding: '0',
+        transform: 'none'
+      });
+    } catch (_) {}
+  }
+
+  function visible(el) {
+    if (!el) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    if (el.tagName && el.tagName.toUpperCase() === 'IMG') {
+      const src = el.currentSrc || el.src || '';
+      if (src && (el.naturalWidth > 0 || el.width > 0 || src.startsWith('data:image'))) {
+        return true;
+      }
+    }
+    if (el.tagName && (el.tagName.toUpperCase() === 'SVG' || el.tagName.toUpperCase() === 'CANVAS')) {
+      const parentText = String(el.closest('.qr-container, .qrcode, .form-signin') || '');
+      if (parentText !== null) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 || rect.height > 0) return true;
+      }
+    }
+    const rect = el.getBoundingClientRect();
+    return rect.width >= 60 && rect.height >= 60;
+  }
+
+  function clickLoginButtonIfNeeded() {
+    if (window.__zautoUseDirectQrApi === true) return false;
+    if (window.__zautoLoginButtonClicked) return false;
+    const candidates = Array.from(document.querySelectorAll('button, a, [role="button"], div, span'))
+      .filter((el) => {
+        const text = (el.innerText || el.textContent || '').trim().toLowerCase();
+        if (!text) return false;
+        if (!text.includes('đăng') && !text.includes('login')) return false;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 40 || rect.height < 24) return false;
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      });
+
+    candidates.sort((a, b) => {
+      const ar = a.getBoundingClientRect();
+      const br = b.getBoundingClientRect();
+      const aScore = (ar.top > window.innerHeight * 0.45 ? 1000 : 0) + ar.width * ar.height;
+      const bScore = (br.top > window.innerHeight * 0.45 ? 1000 : 0) + br.width * br.height;
+      return bScore - aScore;
+    });
+
+    const button = candidates[0];
+    if (!button) return false;
+    window.__zautoLoginButtonClicked = true;
+    try {
+      button.scrollIntoView({ block: 'center', inline: 'center' });
+    } catch (_) {}
+    setTimeout(() => {
+      try {
+        button.click();
+      } catch (_) {}
+    }, 150);
+    return true;
+  }
+
+  function findQrElement() {
+    const qrSelectors = [
+      '.qr-container img[alt="QR"]',
+      'img[alt="QR"]',
+      '.qr-container img[src^="data:image"]',
+      '.qr-container img',
+      '.qr-container canvas',
+      '.qrcode .qr-container img[alt="QR"]',
+      '.qrcode .qr-container img',
+      '.qrcode .qr-container canvas',
+      '.form-signin .qr-container img',
+      '.form-signin .qr-container canvas',
+      'img[src^="data:image/png"]',
+      'img[src*="base64"]',
+      '.qr-container svg',
+      '.qrcode .qr-container svg',
+      '.form-signin .qr-container svg',
+      'canvas',
+      'svg'
+    ];
+
+    for (const selector of qrSelectors) {
+      const candidates = Array.from(document.querySelectorAll(selector)).filter(visible);
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => {
+          const ar = a.getBoundingClientRect();
+          const br = b.getBoundingClientRect();
+          return (br.width * br.height) - (ar.width * ar.height);
+        });
+        try {
+          candidates[0].scrollIntoView({ block: 'center', inline: 'center' });
+        } catch (_) {}
+        return candidates[0];
+      }
+    }
+
+    const allImages = Array.from(document.querySelectorAll('img')).filter((img) => {
+      const src = img.currentSrc || img.src || '';
+      if (!visible(img) || !src) return false;
+      return src.startsWith('data:image') ||
+        img.alt === 'QR' ||
+        String(img.className || '').includes('img') ||
+        (img.width > 80 && img.height > 80) ||
+        (img.naturalWidth > 80 && img.naturalHeight > 80);
+    });
+    return allImages[0] || null;
+  }
+
+  window.__zautoFindQr = function() {
+    if (window.__zautoLoginComplete) return true;
+    if (window.__zautoUseDirectQrApi === true) {
+      window.__zautoFetchQrApi?.();
+      return false;
+    }
+    const qrElement = findQrElement();
+    if (qrElement) {
+      renderQrOnly(qrElement);
+      const tag = qrElement.tagName.toUpperCase();
+      let qrSrc = '';
+      if (tag === 'SVG') {
+        rasterizeSvg(qrElement).then((rasterizedQr) => {
+          if (!rasterizedQr) return;
+          const rect = qrElement.getBoundingClientRect();
+          post({
+            dataUrl: rasterizedQr,
+            imageUrl: '',
+            scanned: false,
+            bounds: {
+              x: Math.max(0, rect.left),
+              y: Math.max(0, rect.top),
+              width: Math.max(0, rect.width),
+              height: Math.max(0, rect.height)
+            }
+          });
+        });
+        return true;
+      } else if (tag === 'IMG') {
+        qrSrc = qrElement.currentSrc || qrElement.src || '';
+      } else if (tag === 'CANVAS') {
+        qrSrc = extractCanvas(qrElement);
+      }
+
+      if (qrSrc) {
+        const rect = qrElement.getBoundingClientRect();
+        post({
+          dataUrl: qrSrc.startsWith('data:image') ? qrSrc : '',
+          imageUrl: qrSrc.startsWith('data:image') ? '' : qrSrc,
+          scanned: false,
+          bounds: {
+            x: Math.max(0, rect.left),
+            y: Math.max(0, rect.top),
+            width: Math.max(0, rect.width),
+            height: Math.max(0, rect.height)
+          }
+        });
+        return true;
+      }
+    }
+
+    const qrcodeElement = document.querySelector('.qrcode');
+    const avatarElement = document.querySelector('.avatar');
+    if (!qrcodeElement && avatarElement) {
+      post({ dataUrl: '', imageUrl: '', scanned: true });
+      return true;
+    }
+
+    if (clickLoginButtonIfNeeded()) {
+      snapshot('clicked-login-button');
+      return false;
+    }
+
+    const text = (document.body?.innerText || '').toLowerCase();
+    if (text.includes('đã quét') || text.includes('scanned') || text.includes('confirm')) {
+      post({ dataUrl: '', imageUrl: '', scanned: true });
+      return true;
+    }
+    snapshot('qr-not-found');
+    return false;
+  };
+
+  window.__zautoQrObserver = new MutationObserver(() => window.__zautoFindQr());
+  window.__zautoQrObserver.observe(document.documentElement || document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true
+  });
+  window.__zautoFindQr();
+})();
+''';

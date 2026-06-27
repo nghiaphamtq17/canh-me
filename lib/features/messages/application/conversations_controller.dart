@@ -70,6 +70,16 @@ class ConversationsController extends Notifier<List<Conversation>> {
     await _writeItems(items);
   }
 
+  Future<void> setNotifying(String conversationId, bool value) async {
+    final items = [...state];
+    final index = items.indexWhere((item) => item.id == conversationId);
+    if (index < 0) return;
+
+    items[index] = items[index].copyWith(isNotifying: value);
+    state = items;
+    await _writeItems(items);
+  }
+
   Future<void> clearAll() async {
     state = const [];
     await _writeItems(state);
@@ -101,9 +111,9 @@ class ConversationsController extends Notifier<List<Conversation>> {
   bool _isMeaningfulConversation(Conversation item) {
     final title = _normalize(item.title);
     final lastMessage = _normalize(item.lastMessage);
-    if (title.isEmpty || lastMessage.isEmpty) return false;
+    if (title.isEmpty) return false;
     if (title == 'zalo web') return false;
-    if (lastMessage == title) return false;
+    if (lastMessage.isNotEmpty && lastMessage == title) return false;
     return !_noiseFragments.any(lastMessage.contains);
   }
 

@@ -12,6 +12,7 @@ class AppDatabase {
   static const notificationsBox = 'notifications';
   static const conversationsBox = 'conversations';
   static const messagesBox = 'messages';
+  static const zaloActionLogsBox = 'zalo_action_logs';
   static const defaultUserKey = 'local-device';
   static const activeUserKeyKey = 'activeUserKey';
 
@@ -20,6 +21,7 @@ class AppDatabase {
   late final Box<dynamic> notifications;
   late final Box<dynamic> conversations;
   late final Box<dynamic> messages;
+  late final Box<dynamic> zaloActionLogs;
   late String activeUserKey;
 
   Future<void> init() async {
@@ -29,6 +31,7 @@ class AppDatabase {
     notifications = await Hive.openBox<dynamic>(notificationsBox);
     conversations = await Hive.openBox<dynamic>(conversationsBox);
     messages = await Hive.openBox<dynamic>(messagesBox);
+    zaloActionLogs = await Hive.openBox<dynamic>(zaloActionLogsBox);
     activeUserKey = _sanitizeUserKey(
       session.get(activeUserKeyKey, defaultValue: defaultUserKey) as String,
     );

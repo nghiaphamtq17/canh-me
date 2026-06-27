@@ -44,12 +44,14 @@ class TripParser {
   }
 
   String? _extractCarType(String text) {
-    final match = RegExp(r'\b(4c|5c|7c|16c)\b', caseSensitive: false).firstMatch(text);
+    final match =
+        RegExp(r'\b(4c|5c|7c|16c)\b', caseSensitive: false).firstMatch(text);
     return match?.group(1);
   }
 
   DateTime? _extractTime(String text) {
-    final match = RegExp(r'\b(\d{1,2})[:h](\d{2})\b', caseSensitive: false).firstMatch(text);
+    final match = RegExp(r'\b(\d{1,2})[:h](\d{2})\b', caseSensitive: false)
+        .firstMatch(text);
     if (match == null) {
       return null;
     }

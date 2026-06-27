@@ -1,56 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'adaptive_layout.dart';
+import 'apk_assets.dart';
+import 'apk_svg_icon.dart';
+import '../features/account/application/account_controller.dart';
 import '../features/account/presentation/account_page.dart';
 import '../features/dashboard/presentation/dashboard_page.dart';
 import '../features/messages/presentation/messages_page.dart';
 import '../features/notifications/presentation/notifications_page.dart';
 import '../features/settings/presentation/settings_page.dart';
+import '../features/zalo_bridge/zalo_background_bridge.dart';
 import '../features/zalo_bridge/zalo_webview_page.dart';
 
-class AppRouter extends StatefulWidget {
+class AppRouter extends ConsumerStatefulWidget {
   const AppRouter({super.key});
 
   @override
-  State<AppRouter> createState() => _AppRouterState();
+  ConsumerState<AppRouter> createState() => _AppRouterState();
 }
 
-class _AppRouterState extends State<AppRouter> {
-  static const int _zaloWebIndex = 4;
-
+class _AppRouterState extends ConsumerState<AppRouter> {
   int _currentIndex = 0;
+  bool _showZaloWeb = const bool.fromEnvironment('AUTO_OPEN_ZALO_QR');
 
-  static const _destinations = <NavigationDestination>[
-    NavigationDestination(
-      icon: Icon(Icons.radar_outlined),
-      selectedIcon: Icon(Icons.radar),
-      label: 'Canh me',
-    ),
-    NavigationDestination(
-      icon: Icon(Icons.chat_bubble_outline),
-      selectedIcon: Icon(Icons.chat_bubble),
-      label: 'Tin nhắn',
-    ),
-    NavigationDestination(
-      icon: Icon(Icons.settings_outlined),
-      selectedIcon: Icon(Icons.settings),
-      label: 'Cài đặt',
-    ),
-    NavigationDestination(
-      icon: Icon(Icons.notifications_none),
-      selectedIcon: Icon(Icons.notifications),
-      label: 'Thông báo',
-    ),
-    NavigationDestination(
-      icon: Icon(Icons.web_asset_outlined),
-      selectedIcon: Icon(Icons.web_asset),
-      label: 'Zalo Web',
-    ),
-    NavigationDestination(
-      icon: Icon(Icons.person_outline),
-      selectedIcon: Icon(Icons.person),
-      label: 'Tài khoản',
-    ),
+  static const _destinations = <_ApkDestination>[
+    _ApkDestination('Canh me', ApkAssets.iconHome),
+    _ApkDestination('Tin nhắn', ApkAssets.iconMessages),
+    _ApkDestination('Cài đặt', ApkAssets.iconSettings),
+    _ApkDestination('Thông báo', ApkAssets.iconNotifications),
+    _ApkDestination('Tài khoản', ApkAssets.iconAccount),
   ];
 
   @override
@@ -66,20 +45,27 @@ class _AppRouterState extends State<AppRouter> {
 
   Widget _buildMobileShell() {
     final pages = _buildPages();
-    final stack = _buildPersistentZaloStack(
-      IndexedStack(
-        index: _currentIndex,
-        children: pages,
-      ),
-    );
 
-    return Scaffold(
-      body: stack,
-      bottomNavigationBar: NavigationBar(
-        height: 74,
-        selectedIndex: _currentIndex,
-        destinations: _destinations,
-        onDestinationSelected: _onDestinationSelected,
+    return _buildZaloOverlayStack(
+      Scaffold(
+        body: IndexedStack(
+          index: _currentIndex,
+          children: pages,
+        ),
+        bottomNavigationBar: NavigationBar(
+          height: 74,
+          selectedIndex: _currentIndex,
+          destinations: [
+            for (final item in _destinations)
+              NavigationDestination(
+                icon: ApkSvgIcon(item.icon, color: const Color(0xFF565D6D)),
+                selectedIcon:
+                    ApkSvgIcon(item.icon, color: const Color(0xFF1973CE)),
+                label: item.label,
+              ),
+          ],
+          onDestinationSelected: _onDestinationSelected,
+        ),
       ),
     );
   }
@@ -87,69 +73,51 @@ class _AppRouterState extends State<AppRouter> {
   Widget _buildTabletShell(bool isWide) {
     final pages = _buildPages();
 
-    return Scaffold(
-      body: Row(
-        children: [
-          Container(
-            width: isWide ? 236 : 92,
-            color: Colors.transparent,
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: NavigationRail(
-              selectedIndex: _currentIndex,
-              extended: isWide,
-              minExtendedWidth: 220,
-              groupAlignment: -0.85,
-              useIndicator: true,
-              labelType: isWide ? null : NavigationRailLabelType.all,
-              destinations: const [
-                NavigationRailDestination(
-                  icon: Icon(Icons.radar_outlined),
-                  selectedIcon: Icon(Icons.radar),
-                  label: Text('Canh me'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.chat_bubble_outline),
-                  selectedIcon: Icon(Icons.chat_bubble),
-                  label: Text('Tin nhắn'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  selectedIcon: Icon(Icons.settings),
-                  label: Text('Cài đặt'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.notifications_none),
-                  selectedIcon: Icon(Icons.notifications),
-                  label: Text('Thông báo'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.web_asset_outlined),
-                  selectedIcon: Icon(Icons.web_asset),
-                  label: Text('Zalo Web'),
-                ),
-                NavigationRailDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
-                  label: Text('Tài khoản'),
-                ),
-              ],
-              onDestinationSelected: _onDestinationSelected,
+    return _buildZaloOverlayStack(
+      Scaffold(
+        body: Row(
+          children: [
+            Container(
+              width: isWide ? 236 : 92,
+              color: Colors.transparent,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: NavigationRail(
+                selectedIndex: _currentIndex,
+                extended: isWide,
+                minExtendedWidth: 220,
+                groupAlignment: -0.85,
+                useIndicator: true,
+                labelType: isWide ? null : NavigationRailLabelType.all,
+                destinations: [
+                  for (final item in _destinations)
+                    NavigationRailDestination(
+                      icon: ApkSvgIcon(
+                        item.icon,
+                        color: const Color(0xFF565D6D),
+                      ),
+                      selectedIcon: ApkSvgIcon(
+                        item.icon,
+                        color: const Color(0xFF1973CE),
+                      ),
+                      label: Text(item.label),
+                    ),
+                ],
+                onDestinationSelected: _onDestinationSelected,
+              ),
             ),
-          ),
-          VerticalDivider(
-            width: 1,
-            thickness: 1,
-            color: Colors.white.withValues(alpha: 0.06),
-          ),
-          Expanded(
-            child: _buildPersistentZaloStack(
-              IndexedStack(
+            VerticalDivider(
+              width: 1,
+              thickness: 1,
+              color: Colors.white.withValues(alpha: 0.06),
+            ),
+            Expanded(
+              child: IndexedStack(
                 index: _currentIndex,
                 children: pages,
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -162,37 +130,88 @@ class _AppRouterState extends State<AppRouter> {
 
   List<Widget> _buildPages() {
     return [
-      DashboardPage(onOpenZaloWeb: () => _onDestinationSelected(_zaloWebIndex)),
+      DashboardPage(
+        onLinkZalo: _openZaloWeb,
+        onRefreshGroups: _refreshZaloGroups,
+      ),
       const MessagesPage(),
       const SettingsPage(),
       const NotificationsPage(),
-      const SizedBox.expand(),
       const AccountPage(),
     ];
   }
 
-  Widget _buildPersistentZaloStack(Widget content) {
-    final isZaloVisible = _currentIndex == _zaloWebIndex;
+  void _openZaloWeb() {
+    setState(() {
+      _showZaloWeb = true;
+    });
+  }
+
+  void _closeZaloWeb() {
+    setState(() {
+      _showZaloWeb = false;
+      _currentIndex = 0;
+    });
+  }
+
+  void _refreshZaloGroups() {
+    final session = ref.read(accountControllerProvider);
+    if (!session.hasZaloCredentials) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Đã liên kết QR. Cần dựng ZCA credentials như APK trước khi tải nhóm.',
+          ),
+        ),
+      );
+      return;
+    }
+    ref.read(zaloBackgroundRefreshTickProvider.notifier).state++;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Đang làm mới danh sách nhóm Zalo...')),
+    );
+  }
+
+  Widget _buildZaloOverlayStack(Widget content) {
+    final hasZaloCredentials = ref.watch(
+      accountControllerProvider.select((session) => session.hasZaloCredentials),
+    );
 
     return Stack(
       children: [
-        const Positioned.fill(
-          child: TickerMode(
-            enabled: true,
-            child: ZaloWebViewPage(),
-          ),
-        ),
-        Positioned.fill(
-          child: IgnorePointer(
-            ignoring: isZaloVisible,
-            child: AnimatedOpacity(
-              opacity: isZaloVisible ? 0 : 1,
-              duration: const Duration(milliseconds: 120),
-              child: content,
+        Positioned.fill(child: content),
+        if (hasZaloCredentials)
+          const Positioned(
+            left: 0,
+            top: 0,
+            width: 1,
+            height: 1,
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: 0,
+                child: ZaloBackgroundBridge(),
+              ),
             ),
           ),
-        ),
+        if (_showZaloWeb)
+          Positioned.fill(
+            child: AnimatedOpacity(
+              opacity: 1,
+              duration: const Duration(milliseconds: 160),
+              child: TickerMode(
+                enabled: true,
+                child: ZaloWebViewPage(onClose: _closeZaloWeb),
+              ),
+            ),
+          ),
       ],
     );
   }
+}
+
+class _ApkDestination {
+  const _ApkDestination(this.label, this.icon);
+
+  final String label;
+  final String icon;
 }

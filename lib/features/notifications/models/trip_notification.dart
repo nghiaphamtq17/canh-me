@@ -68,7 +68,8 @@ class TripNotification {
       parsedRoute: map['parsedRoute'].toString(),
       phone: map['phone']?.toString(),
       price: map['price']?.toString(),
-      createdAt: DateTime.tryParse(map['createdAt']?.toString() ?? '') ?? DateTime.now(),
+      createdAt: DateTime.tryParse(map['createdAt']?.toString() ?? '') ??
+          DateTime.now(),
       isRead: map['isRead'] as bool? ?? false,
     );
   }

@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/apk_assets.dart';
+import '../../../app/apk_svg_icon.dart';
 import '../application/auth_controller.dart';
 import 'register_page.dart';
 
@@ -57,8 +59,17 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.radar_rounded,
-                      size: 88, color: Color(0xFF2196F3)),
+                  Center(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(22),
+                      child: Image.asset(
+                        ApkAssets.appLogo,
+                        width: 96,
+                        height: 96,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 18),
                   Text('Zauto Pro',
                       textAlign: TextAlign.center,
@@ -74,7 +85,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     autofillHints: const [AutofillHints.telephoneNumber],
                     decoration: const InputDecoration(
                         labelText: 'Số điện thoại',
-                        prefixIcon: Icon(Icons.phone_outlined)),
+                        prefixIcon: Padding(
+                          padding: EdgeInsets.all(14),
+                          child: ApkSvgIcon(ApkAssets.iconPhone),
+                        )),
                   ),
                   const SizedBox(height: 14),
                   TextField(
@@ -84,7 +98,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     onSubmitted: (_) => _submit(),
                     decoration: InputDecoration(
                       labelText: 'Mật khẩu',
-                      prefixIcon: const Icon(Icons.lock_outline),
+                      prefixIcon: const Padding(
+                        padding: EdgeInsets.all(14),
+                        child: ApkSvgIcon('assets/icons/lock.svg'),
+                      ),
                       suffixIcon: IconButton(
                         onPressed: () => setState(() => _obscure = !_obscure),
                         icon: Icon(

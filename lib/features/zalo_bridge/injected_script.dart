@@ -369,9 +369,14 @@ const String zaloInjectedScript = r'''
         'body',
         'desc'
       ]);
+      var isGroupInfo =
+        !!firstString(item, ['groupId', 'grid', 'groupName', 'groupAvatar']) ||
+        String(sourceUrl || '').toLowerCase().includes('/api/group');
 
-      if (!title || !lastMessage || isNoiseText(title) || isNoiseText(lastMessage)) return;
-      var key = (id || title) + '|' + lastMessage;
+      if (!title || isNoiseText(title)) return;
+      if (!lastMessage && !isGroupInfo) return;
+      if (lastMessage && isNoiseText(lastMessage)) return;
+      var key = (id || title) + '|' + (lastMessage || 'group-info');
       if (seenConversations.has(key)) return;
       seenConversations.add(key);
 
@@ -379,7 +384,7 @@ const String zaloInjectedScript = r'''
         id: id,
         title: title,
         avatarUrl: avatarOf(item),
-        lastMessage: lastMessage,
+        lastMessage: lastMessage || '',
         lastMessageAt: timestampOf(item),
         unreadCount: firstNumber(item, ['unreadCount', 'unread', 'nUnread', 'newMsgCount']),
         isNotifying: firstNumber(item, ['unreadCount', 'unread', 'nUnread', 'newMsgCount']) > 0,
@@ -477,6 +482,8 @@ const String zaloInjectedScript = r'''
       if (title && messageText) {
         addConversation(value, title);
         addMessage(value, title);
+      } else if (title && firstString(value, ['groupId', 'grid', 'groupName'])) {
+        addConversation(value, title);
       }
 
       Object.keys(value).forEach(function (key) {
@@ -732,6 +739,49 @@ const String zaloInjectedScript = r'''
     if (!node || !node.isConnected) return false;
     return buildMessagePayload(node) != null;
   }
+
+  window.__zautoRefreshData = function () {
+    try {
+      [
+        '/api/group/getlg/v4?zpw_ver=665&zpw_type=30',
+        '/api/group/getmg-v2?zpw_ver=665&zpw_type=30',
+        '/api/social/profile/me-v2?zpw_ver=665&zpw_type=30'
+      ].forEach(function (url) {
+        try {
+          fetch(url, {
+            method: 'GET',
+            credentials: 'include',
+            headers: {
+              Accept: 'application/json, text/plain, */*',
+              'X-Requested-With': 'XMLHttpRequest'
+            }
+          })
+            .then(function (response) {
+              return response
+                .clone()
+                .text()
+                .then(function (text) {
+                  inspectNetworkJson(url, text);
+                });
+            })
+            .catch(function () {});
+        } catch (_) {}
+      });
+    } catch (_) {}
+
+    try {
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      var searchInput =
+        document.querySelector('input[placeholder*="Tìm"]') ||
+        document.querySelector('input[placeholder*="Search"]');
+      if (searchInput) {
+        searchInput.dispatchEvent(new Event('focus', { bubbles: true }));
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    } catch (_) {}
+    return true;
+  };
 
   installNetworkObserver();
 

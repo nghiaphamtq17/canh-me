@@ -13,7 +13,8 @@ class SubscriptionCard extends StatelessWidget {
           children: [
             Text('Gói Pro', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 10),
-            const Text('Đã sẵn khung để nối backend cho các gói free, pro_monthly, pro_yearly.'),
+            const Text(
+                'Đã sẵn khung để nối backend cho các gói free, pro_monthly, pro_yearly.'),
           ],
         ),
       ),

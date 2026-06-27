@@ -10,6 +10,8 @@ class AppSession {
     this.zaloConnected = false,
     this.zaloDisplayName,
     this.zaloAvatarUrl,
+    this.zaloChatUid,
+    this.zaloCredentialsReady = false,
     this.localUserKey = 'local-device',
   });
 
@@ -23,10 +25,13 @@ class AppSession {
   final bool zaloConnected;
   final String? zaloDisplayName;
   final String? zaloAvatarUrl;
+  final String? zaloChatUid;
+  final bool zaloCredentialsReady;
   final String localUserKey;
 
   bool get isAuthenticated => accessToken != null && accessToken!.isNotEmpty;
   bool get isZaloConnected => zaloConnected;
+  bool get hasZaloCredentials => zaloCredentialsReady;
 
   AppSession copyWith({
     String? accessToken,
@@ -39,6 +44,8 @@ class AppSession {
     bool? zaloConnected,
     String? zaloDisplayName,
     String? zaloAvatarUrl,
+    String? zaloChatUid,
+    bool? zaloCredentialsReady,
     String? localUserKey,
     bool clearBackend = false,
   }) {
@@ -53,6 +60,8 @@ class AppSession {
       zaloConnected: zaloConnected ?? this.zaloConnected,
       zaloDisplayName: zaloDisplayName ?? this.zaloDisplayName,
       zaloAvatarUrl: zaloAvatarUrl ?? this.zaloAvatarUrl,
+      zaloChatUid: zaloChatUid ?? this.zaloChatUid,
+      zaloCredentialsReady: zaloCredentialsReady ?? this.zaloCredentialsReady,
       localUserKey: localUserKey ?? this.localUserKey,
     );
   }
