@@ -27,6 +27,7 @@ class AppRouter extends ConsumerStatefulWidget {
 class _AppRouterState extends ConsumerState<AppRouter> {
   int _currentIndex = 0;
   bool _showZaloWeb = const bool.fromEnvironment('AUTO_OPEN_ZALO_QR');
+  bool _autoGroupSyncRequested = false;
 
   static const _destinations = <_ApkDestination>[
     _ApkDestination('Canh me', ApkAssets.iconHome),
@@ -158,16 +159,18 @@ class _AppRouterState extends ConsumerState<AppRouter> {
     });
   }
 
-  Future<void> _refreshZaloGroups() async {
+  Future<void> _refreshZaloGroups({bool showSnack = true}) async {
     final session = ref.read(accountControllerProvider);
     if (!session.hasZaloCredentials) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Đã liên kết QR. Cần dựng ZCA credentials như APK trước khi tải nhóm.',
+      if (showSnack && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Đã liên kết QR. Cần dựng ZCA credentials như APK trước khi tải nhóm.',
+            ),
           ),
-        ),
-      );
+        );
+      }
       return;
     }
     try {
@@ -177,14 +180,16 @@ class _AppRouterState extends ConsumerState<AppRouter> {
       await ref
           .read(conversationsControllerProvider.notifier)
           .replaceZaloGroups(groups);
-      ref.read(zaloBackgroundRefreshTickProvider.notifier).state++;
-      if (!mounted) return;
+      if (showSnack) {
+        ref.read(zaloBackgroundRefreshTickProvider.notifier).state++;
+      }
+      if (!mounted || !showSnack) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Đã lấy ${groups.length} nhóm Zalo.')),
       );
     } catch (error) {
       debugPrint('ZCA refresh groups failed: $error');
-      if (!mounted) return;
+      if (!mounted || !showSnack) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Không lấy được danh sách nhóm: $error')),
       );
@@ -202,6 +207,15 @@ class _AppRouterState extends ConsumerState<AppRouter> {
     final hasZaloCredentials = ref.watch(
       accountControllerProvider.select((session) => session.hasZaloCredentials),
     );
+    if (hasZaloCredentials && !_autoGroupSyncRequested) {
+      _autoGroupSyncRequested = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(_refreshZaloGroups(showSnack: false));
+      });
+    } else if (!hasZaloCredentials) {
+      _autoGroupSyncRequested = false;
+    }
     if (_showZaloWeb && hasZaloCredentials) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_showZaloWeb) return;

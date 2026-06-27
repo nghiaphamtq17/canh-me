@@ -21,11 +21,14 @@ class ZaloSyncHandler {
     final result = _bridgeService.handleRawMessage(payload);
     final event = result.parsedEvent;
     if (event == null) return;
+    final matchedConversation = _findConversation(event);
+    final conversationId = matchedConversation?.id ?? event.conversationId;
+    final shouldNotify = matchedConversation?.isNotifying == true;
 
     final message = ConversationMessage(
       id: _messageId(event),
-      conversationId: event.conversationId,
-      conversationTitle: event.conversationTitle,
+      conversationId: conversationId,
+      conversationTitle: matchedConversation?.title ?? event.conversationTitle,
       text: event.rawMessage,
       createdAt: event.createdAt,
       isOutgoing: false,
@@ -35,18 +38,26 @@ class ZaloSyncHandler {
         );
     await ref.read(conversationsControllerProvider.notifier).upsert(
           Conversation(
-            id: event.conversationId,
-            title: event.conversationTitle,
-            avatarUrl: '',
+            id: conversationId,
+            title: matchedConversation?.title ?? event.conversationTitle,
+            avatarUrl: matchedConversation?.avatarUrl ?? '',
             lastMessage: event.rawMessage,
             lastMessageAt: event.createdAt,
             unreadCount: 1,
-            isNotifying: true,
+            isNotifying: false,
           ),
         );
-    await ref.read(notificationsControllerProvider.notifier).addNotification(
-          event.toTripNotification(_messageId(event)),
-        );
+    if (shouldNotify) {
+      await ref.read(notificationsControllerProvider.notifier).addNotification(
+            event
+                .copyWith(
+                  conversationId: conversationId,
+                  conversationTitle:
+                      matchedConversation?.title ?? event.conversationTitle,
+                )
+                .toTripNotification(_messageId(event)),
+          );
+    }
   }
 
   Future<void> handleDataSync(dynamic payload) async {
@@ -130,9 +141,24 @@ class ZaloSyncHandler {
       unreadCount: _parseInt(
         map['unreadCount'] ?? map['unread'] ?? map['nUnread'],
       ),
-      isNotifying: map['isNotifying'] == true ||
-          _parseInt(map['unreadCount'] ?? map['unread'] ?? map['nUnread']) > 0,
+      isNotifying: false,
     );
+  }
+
+  Conversation? _findConversation(ParsedMessageEvent event) {
+    final conversations = ref.read(conversationsControllerProvider);
+    final eventTitle = _normalizeTitle(event.conversationTitle);
+    for (final conversation in conversations) {
+      if (conversation.id == event.conversationId) return conversation;
+      if (_normalizeTitle(conversation.title) == eventTitle) {
+        return conversation;
+      }
+    }
+    return null;
+  }
+
+  String _normalizeTitle(String input) {
+    return input.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   Map<String, dynamic> _normalizeMap(dynamic payload) {

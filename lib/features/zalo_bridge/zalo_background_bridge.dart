@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/bootstrap.dart';
 import 'injected_script.dart';
 import 'zalo_sync_handler.dart';
 
@@ -43,7 +44,7 @@ class _ZaloBackgroundBridgeState extends ConsumerState<ZaloBackgroundBridge> {
       width: 1,
       height: 1,
       child: InAppWebView(
-        initialUrlRequest: URLRequest(url: WebUri(_chatUrl)),
+        initialUrlRequest: URLRequest(url: WebUri('about:blank')),
         initialUserScripts: UnmodifiableListView<UserScript>([
           UserScript(
             source: _desktopEnvironmentScript,
@@ -111,6 +112,51 @@ class _ZaloBackgroundBridgeState extends ConsumerState<ZaloBackgroundBridge> {
       const Duration(seconds: 8),
       (_) => unawaited(_installBridge()),
     );
+    unawaited(_openChatWithSyncedCookies());
+  }
+
+  Future<void> _openChatWithSyncedCookies() async {
+    await _syncZaloCookiesToWebView();
+    final controller = _controller;
+    if (controller == null) return;
+    await controller.loadUrl(urlRequest: URLRequest(url: WebUri(_chatUrl)));
+  }
+
+  Future<void> _syncZaloCookiesToWebView() async {
+    final session = ref.read(localStorageServiceProvider).getZaloSession();
+    final credentialsRaw = session['credentials'];
+    if (credentialsRaw is! Map) return;
+    final credentials = Map<String, dynamic>.from(credentialsRaw);
+    final cookieJar = credentials['cookieJar'];
+    if (cookieJar is! List) return;
+
+    final cookieManager = CookieManager.instance();
+    for (final item in cookieJar.whereType<Map>()) {
+      final cookie = Map<String, dynamic>.from(item);
+      final name = cookie['name']?.toString() ?? '';
+      final value = cookie['value']?.toString() ?? '';
+      final domain = cookie['domain']?.toString().replaceFirst(
+                RegExp(r'^\.'),
+                '',
+              ) ??
+          '';
+      final path = cookie['path']?.toString().isNotEmpty == true
+          ? cookie['path'].toString()
+          : '/';
+      if (name.isEmpty || value.isEmpty || domain.isEmpty) continue;
+      try {
+        await cookieManager.setCookie(
+          url: WebUri('https://$domain/'),
+          name: name,
+          value: value,
+          domain: domain,
+          path: path,
+          isSecure: true,
+        );
+      } catch (error) {
+        debugPrint('Zalo background cookie sync skipped $name@$domain: $error');
+      }
+    }
   }
 
   Future<void> _installBridge() async {
@@ -157,6 +203,7 @@ class _ZaloBackgroundBridgeState extends ConsumerState<ZaloBackgroundBridge> {
     if (controller == null) return;
 
     try {
+      await _syncZaloCookiesToWebView();
       await controller.loadUrl(urlRequest: URLRequest(url: WebUri(_chatUrl)));
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       await _installBridge();

@@ -21,6 +21,26 @@ class ParsedMessageEvent {
   final String? price;
   final DateTime createdAt;
 
+  ParsedMessageEvent copyWith({
+    String? conversationId,
+    String? conversationTitle,
+    String? rawMessage,
+    String? parsedRoute,
+    String? phone,
+    String? price,
+    DateTime? createdAt,
+  }) {
+    return ParsedMessageEvent(
+      conversationId: conversationId ?? this.conversationId,
+      conversationTitle: conversationTitle ?? this.conversationTitle,
+      rawMessage: rawMessage ?? this.rawMessage,
+      parsedRoute: parsedRoute ?? this.parsedRoute,
+      phone: phone ?? this.phone,
+      price: price ?? this.price,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
+
   TripNotification toTripNotification(String id) {
     return TripNotification(
       id: id,
