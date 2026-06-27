@@ -18,13 +18,13 @@ class AccountController extends Notifier<AppSession> {
     final credentials = session['credentials'];
     if (credentials is! Map) return false;
     final imei = credentials['imei']?.toString() ?? '';
-    final secretKey = credentials['secretKey']?.toString() ?? '';
-    final zpwSek =
-        (credentials['zpwSek'] ?? credentials['zpw_sek'] ?? '').toString();
-    final cookies =
-        (credentials['cookies'] ?? credentials['cookie'] ?? '').toString();
-    return (zpwSek.isNotEmpty && cookies.isNotEmpty && imei.isNotEmpty) ||
-        (imei.isNotEmpty && secretKey.isNotEmpty);
+    final secretKey = (credentials['secretKey'] ??
+            credentials['zpwEnk'] ??
+            credentials['zpw_enk'])
+        .toString();
+    final serviceMap =
+        credentials['zpwServiceMap'] ?? credentials['zpw_service_map_v3'];
+    return imei.isNotEmpty && secretKey.isNotEmpty && serviceMap is Map;
   }
 
   @override

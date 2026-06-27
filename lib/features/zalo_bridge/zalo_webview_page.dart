@@ -17,6 +17,7 @@ import '../account/application/account_controller.dart';
 import 'injected_script.dart';
 import 'zalo_sync_handler.dart';
 import 'zalo_web_command_bus.dart';
+import 'zca/zca_native_group_service.dart';
 
 class ZaloWebViewPage extends ConsumerStatefulWidget {
   const ZaloWebViewPage({
@@ -32,8 +33,8 @@ class ZaloWebViewPage extends ConsumerStatefulWidget {
 
 class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
   static const String _desktopUserAgent =
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
-      'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) '
+      'Gecko/20100101 Firefox/133.0';
   static const String _zaloLoginUrl =
       'https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me%2F';
   static const bool _showQrDebug = false;
@@ -62,6 +63,7 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
   bool _nativeQrStarted = false;
   bool _nativeQrCancelled = false;
   final Map<String, String> _nativeQrCookies = <String, String>{};
+  final List<_NativeQrCookie> _nativeQrCookieJar = <_NativeQrCookie>[];
   Map<String, dynamic>? _nativeQrScanData;
 
   bool get _isChatPage =>
@@ -355,6 +357,7 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
     _nativeQrStarted = true;
     _nativeQrCancelled = false;
     _nativeQrCookies.clear();
+    _nativeQrCookieJar.clear();
 
     try {
       _setQrStatus('Đang tạo mã QR đăng nhập Zalo.', null);
@@ -551,10 +554,14 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
         ? Map<String, dynamic>.from(infoRoot['info'] as Map)
         : <String, dynamic>{};
     final cookieHeader =
-        _nativeQrCookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+        _nativeCookieHeaderFor(Uri.parse('https://wpa.chat.zalo.me/'));
     if (!cookieHeader.contains('zpw_sek')) {
       throw const _NativeQrException('Session QR thiếu zpw_sek.');
     }
+    debugPrint(
+      'ZCA QR cookie jar: ${_nativeQrCookieJar.map((cookie) => '${cookie.name}@${cookie.domain}${cookie.path}${cookie.hostOnly ? ':host' : ''}').join(', ')}',
+      wrapWidth: 1024,
+    );
     _zaloDisplayName = info['display_name']?.toString() ??
         info['name']?.toString() ??
         _zaloDisplayName;
@@ -571,11 +578,15 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
       'userAgent': _desktopUserAgent,
       'language': 'vi',
       'cookies': cookieHeader,
+      'cookieJar': _nativeQrCookieJar.map((cookie) => cookie.toMap()).toList(),
       'zpwSek': _nativeQrCookies['zpw_sek'] ?? '',
       'zpsid': _nativeQrCookies['zpsid'] ?? '',
       'zloginSession': _nativeQrCookies['zlogin_session'] ?? '',
       'zpdid': _nativeQrCookies['zpdid'] ?? '',
     });
+    _zaloCredentialPayload = await ref
+        .read(zcaNativeGroupServiceProvider)
+        .resolveLoginCredentials(_zaloCredentialPayload!);
     if (!mounted) return;
     setState(() {
       _qrScanned = true;
@@ -630,10 +641,9 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
         ..set('referer', referer)
         ..set('sec-ch-ua', '"Chromium";v="124", "Google Chrome";v="124"')
         ..set('sec-ch-ua-mobile', '?0')
-        ..set('sec-ch-ua-platform', '"macOS"')
+        ..set('sec-ch-ua-platform', '"Windows"')
         ..set('referrer-policy', 'strict-origin-when-cross-origin');
-      final cookieHeader =
-          _nativeQrCookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+      final cookieHeader = _nativeCookieHeaderFor(uri);
       if (cookieHeader.isNotEmpty) {
         request.headers.set(io.HttpHeaders.cookieHeader, cookieHeader);
       }
@@ -652,11 +662,7 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
         request.add(bytes);
       }
       final response = await request.close();
-      for (final cookie in response.cookies) {
-        if (cookie.name.isNotEmpty && cookie.value.isNotEmpty) {
-          _nativeQrCookies[cookie.name] = cookie.value;
-        }
-      }
+      _storeNativeCookies(response.cookies, uri);
       final location = response.headers.value(io.HttpHeaders.locationHeader);
       if (location != null && location.isNotEmpty) {
         return _nativeRequest(
@@ -677,6 +683,42 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
     } finally {
       client.close(force: true);
     }
+  }
+
+  void _storeNativeCookies(List<io.Cookie> cookies, Uri sourceUri) {
+    for (final cookie in cookies) {
+      if (cookie.name.isEmpty || cookie.value.isEmpty) continue;
+      final domain = ((cookie.domain?.isNotEmpty == true)
+              ? cookie.domain!
+              : sourceUri.host)
+          .toLowerCase()
+          .replaceFirst(RegExp(r'^\.'), '');
+      final path = cookie.path?.isNotEmpty == true ? cookie.path! : '/';
+      final next = _NativeQrCookie(
+        name: cookie.name,
+        value: cookie.value,
+        domain: domain,
+        path: path,
+        hostOnly: cookie.domain == null || cookie.domain!.isEmpty,
+      );
+      _nativeQrCookies[cookie.name] = cookie.value;
+      final index = _nativeQrCookieJar.indexWhere(
+        (item) =>
+            item.name == next.name &&
+            item.domain == next.domain &&
+            item.path == next.path,
+      );
+      if (index >= 0) {
+        _nativeQrCookieJar[index] = next;
+      } else {
+        _nativeQrCookieJar.add(next);
+      }
+    }
+  }
+
+  String _nativeCookieHeaderFor(Uri uri) {
+    final cookies = _dedupeNativeCookiesForUri(_nativeQrCookieJar, uri);
+    return cookies.map((cookie) => '${cookie.name}=${cookie.value}').join('; ');
   }
 
   String _freshLoginUrl() {
@@ -955,11 +997,13 @@ JSON.stringify((() => {
   bool _hasUsableCredentialPayload(Map<String, dynamic>? payload) {
     if (payload == null) return false;
     String pick(String key) => (payload[key] ?? '').toString();
-    if (pick('imei').isNotEmpty && pick('secretKey').isNotEmpty) return true;
-    final cookies =
-        pick('cookies').isNotEmpty ? pick('cookies') : pick('cookie');
-    final zpwSek = pick('zpwSek').isNotEmpty ? pick('zpwSek') : pick('zpw_sek');
-    if (pick('imei').isNotEmpty && cookies.isNotEmpty && zpwSek.isNotEmpty) {
+    final serviceMap =
+        payload['zpwServiceMap'] ?? payload['zpw_service_map_v3'];
+    if (pick('imei').isNotEmpty &&
+        (pick('secretKey').isNotEmpty ||
+            pick('zpwEnk').isNotEmpty ||
+            pick('zpw_enk').isNotEmpty) &&
+        serviceMap is Map) {
       return true;
     }
     final endpoints = payload['endpoints'];
@@ -1394,6 +1438,7 @@ JSON.stringify((() => {
     _nativeQrCancelled = true;
     _nativeQrStarted = false;
     _nativeQrCookies.clear();
+    _nativeQrCookieJar.clear();
     _nativeQrScanData = null;
     _startCountdown();
     setState(() {
@@ -1479,6 +1524,62 @@ class _NativeQrException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class _NativeQrCookie {
+  const _NativeQrCookie({
+    required this.name,
+    required this.value,
+    required this.domain,
+    required this.path,
+    required this.hostOnly,
+  });
+
+  final String name;
+  final String value;
+  final String domain;
+  final String path;
+  final bool hostOnly;
+
+  String get normalizedDomain =>
+      domain.toLowerCase().replaceFirst(RegExp(r'^\.'), '');
+
+  bool matches(Uri uri) {
+    final host = uri.host.toLowerCase();
+    final domainMatches = hostOnly
+        ? host == normalizedDomain
+        : host == normalizedDomain || host.endsWith('.$normalizedDomain');
+    if (!domainMatches) return false;
+    final requestPath = uri.path.isEmpty ? '/' : uri.path;
+    return requestPath.startsWith(path);
+  }
+
+  Map<String, dynamic> toMap() => {
+        'name': name,
+        'value': value,
+        'domain': domain,
+        'path': path,
+        'hostOnly': hostOnly,
+      };
+}
+
+List<_NativeQrCookie> _dedupeNativeCookiesForUri(
+  List<_NativeQrCookie> source,
+  Uri uri,
+) {
+  final matches = source.where((cookie) => cookie.matches(uri)).toList()
+    ..sort((a, b) {
+      final domainCompare = b.normalizedDomain.length.compareTo(
+        a.normalizedDomain.length,
+      );
+      if (domainCompare != 0) return domainCompare;
+      return b.path.length.compareTo(a.path.length);
+    });
+  final seen = <String>{};
+  return [
+    for (final cookie in matches)
+      if (seen.add(cookie.name)) cookie,
+  ];
 }
 
 extension _ZaloQrStringDebug on String {
@@ -1792,42 +1893,51 @@ class _QrLoadingStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        const SizedBox(
-          width: 34,
-          height: 34,
-          child: CircularProgressIndicator(strokeWidth: 3),
-        ),
-        const SizedBox(height: 18),
-        Text(
-          errorMessage ?? statusMessage,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: Colors.black87,
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
+    final message = errorMessage ?? statusMessage;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const SizedBox(
+            width: 34,
+            height: 34,
+            child: CircularProgressIndicator(strokeWidth: 3),
           ),
-        ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 40,
-          child: FilledButton.icon(
-            onPressed: onReload,
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFF2196F3),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+          const SizedBox(height: 18),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.black87,
+                  fontSize: 12,
+                  height: 1.24,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-            icon: const Icon(Icons.refresh_rounded, size: 18),
-            label: Text(errorMessage == null ? 'Làm mới QR' : 'Tải lại QR'),
           ),
-        ),
-      ],
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 40,
+            child: FilledButton.icon(
+              onPressed: onReload,
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF2196F3),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(errorMessage == null ? 'Làm mới QR' : 'Tải lại QR'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -25,14 +25,33 @@ class ZcaNativeGroupService {
   static const int _apiType = 30;
   static const List<int> _apiVersions = [671, 665];
   static const String _desktopUserAgent =
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
-      'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) '
+      'Gecko/20100101 Firefox/133.0';
   static const String _loginInfoUrl =
       'https://wpa.chat.zalo.me/api/login/getLoginInfo';
   static const String _zeroIvHex = '00000000000000000000000000000000';
   static const String _zcidAesKey = '3FC4F0D2AB50057BCE0D90D9187A22B1';
 
   final LocalStorageService _storage;
+
+  Future<Map<String, dynamic>> resolveLoginCredentials(
+    Map<String, dynamic> credentialPayload,
+  ) async {
+    final credentials = _credentialsFromPayload(credentialPayload);
+    final loginContext = await _ensureLoginContext(<String, dynamic>{
+      'credentials': credentialPayload,
+    }, credentials, persist: false);
+    return {
+      ...credentialPayload,
+      'imei': loginContext.credentials.imei,
+      'userAgent': loginContext.credentials.userAgent,
+      'language': loginContext.credentials.language,
+      'zpwEnk': loginContext.secretKey,
+      'secretKey': loginContext.secretKey,
+      'zpwServiceMap': loginContext.serviceMap,
+      'zpw_service_map_v3': loginContext.serviceMap,
+    };
+  }
 
   Future<List<Conversation>> fetchAllGroupConversations() async {
     final session = _storage.getZaloSession();
@@ -74,6 +93,10 @@ class ZcaNativeGroupService {
   _ZcaCredentials _credentialsFromSession(Map<String, dynamic> session) {
     final raw = session['credentials'];
     final credentials = raw is Map ? Map<String, dynamic>.from(raw) : session;
+    return _credentialsFromPayload(credentials);
+  }
+
+  _ZcaCredentials _credentialsFromPayload(Map<String, dynamic> credentials) {
     final cookie = _pickString(credentials, ['cookies', 'cookie']);
     if (cookie.isEmpty) {
       throw const ZcaNativeGroupException(
@@ -89,6 +112,7 @@ class ZcaNativeGroupService {
         : _generateZaloUuid(resolvedUserAgent);
     return _ZcaCredentials(
       cookie: cookie,
+      cookieJar: _parseCookieJar(credentials['cookieJar']),
       imei: imei,
       userAgent: resolvedUserAgent,
       language: _pickString(credentials, ['language']).isNotEmpty
@@ -102,8 +126,9 @@ class ZcaNativeGroupService {
 
   Future<_ZcaLoginContext> _ensureLoginContext(
     Map<String, dynamic> session,
-    _ZcaCredentials credentials,
-  ) async {
+    _ZcaCredentials credentials, {
+    bool persist = true,
+  }) async {
     if (credentials.zpwEnk.isNotEmpty &&
         credentials.serviceMap.containsKey('group') &&
         credentials.serviceMap.containsKey('group_poll')) {
@@ -115,49 +140,40 @@ class ZcaNativeGroupService {
     Object? lastError;
     for (final apiVersion in _apiVersions) {
       try {
-        final encrypted = _buildEncryptedLoginParams(
+        final encrypted = _buildLoginParams(
           credentials,
           apiVersion: apiVersion,
+          encryptParams: true,
         );
-        final query = <String, String>{
-          ...encrypted.params
-              .map((key, value) => MapEntry(key, value.toString())),
-          'nretry': '0',
-        };
-        final uri = _makeUrl(
-          _loginInfoUrl,
-          apiVersion: apiVersion,
-          params: query,
+        loginInfo = await _fetchLoginInfoWithParams(
+          credentials,
+          encrypted,
+          apiVersion,
         );
-        final response = await _requestJson(credentials, uri, method: 'GET');
-        final encryptedData = response['data']?.toString() ?? '';
-        debugPrint(
-          'ZCA getLoginInfo v$apiVersion: code=${response['error_code']}, '
-          'dataPrefix=${encryptedData.takePrefix(24)}, '
-          'enkLen=${encrypted.enk.length}',
-        );
-        if (encryptedData.isEmpty) {
-          throw ZcaNativeGroupException(
-            'getLoginInfo không trả data: ${jsonEncode(response)}',
-          );
-        }
-
-        final loginData = _jsonMap(
-          _decodeAesBase64(encrypted.enk, encryptedData),
-        );
-        loginInfo = _pickNestedMap(loginData, ['data']);
-        final zpwEnk = _pickString(loginInfo, ['zpw_enk']);
-        final serviceMap = _pickMap(loginInfo, ['zpw_service_map_v3']);
-        if (zpwEnk.isEmpty || serviceMap.isEmpty) {
-          throw const ZcaNativeGroupException(
-            'Không lấy được zpw_enk/service_map từ getLoginInfo.',
-          );
-        }
         break;
       } catch (error) {
         lastError = error;
         debugPrint(
-          'ZCA getLoginInfo failed with api version $apiVersion: $error',
+          'ZCA getLoginInfo encrypted failed with api version $apiVersion: $error',
+        );
+      }
+
+      try {
+        final plain = _buildLoginParams(
+          credentials,
+          apiVersion: apiVersion,
+          encryptParams: false,
+        );
+        loginInfo = await _fetchLoginInfoWithParams(
+          credentials,
+          plain,
+          apiVersion,
+        );
+        break;
+      } catch (error) {
+        lastError = error;
+        debugPrint(
+          'ZCA getLoginInfo plain failed with api version $apiVersion: $error',
         );
       }
     }
@@ -174,8 +190,58 @@ class ZcaNativeGroupService {
       'group=${_serviceBase(serviceMap, 'group')}, '
       'group_poll=${_serviceBase(serviceMap, 'group_poll')}',
     );
-    await _mergeCredentials(session, credentials, loginInfo);
+    if (persist) {
+      await _mergeCredentials(session, credentials, loginInfo);
+    }
     return _ZcaLoginContext(credentials, zpwEnk, serviceMap);
+  }
+
+  Future<Map<String, dynamic>> _fetchLoginInfoWithParams(
+    _ZcaCredentials credentials,
+    _LoginParams loginParams,
+    int apiVersion,
+  ) async {
+    final query = <String, String>{
+      ...loginParams.params
+          .map((key, value) => MapEntry(key, value.toString())),
+      'nretry': '0',
+    };
+    final uri = _makeUrl(
+      _loginInfoUrl,
+      apiVersion: apiVersion,
+      params: query,
+    );
+    final response = await _requestJson(credentials, uri, method: 'GET');
+    final rawData = response['data'];
+    debugPrint(
+      'ZCA getLoginInfo v$apiVersion mode=${loginParams.encrypted ? 'encrypted' : 'plain'}: '
+      'code=${response['error_code']}, dataType=${rawData.runtimeType}, '
+      'dataPrefix=${rawData?.toString().takePrefix(24) ?? ''}, '
+      'enkLen=${loginParams.enk.length}',
+    );
+    if (rawData == null) {
+      throw ZcaNativeGroupException(
+        'getLoginInfo không trả data: ${jsonEncode(response)}',
+      );
+    }
+    final loginData = rawData is Map
+        ? Map<String, dynamic>.from(rawData)
+        : loginParams.enk.isNotEmpty
+            ? _jsonMap(
+                _decodeAesBase64WithUtf8Key(
+                    loginParams.enk, rawData.toString()),
+              )
+            : _jsonMap(rawData.toString());
+    final loginInfo = _unwrapLoginInfo(loginData, loginParams.enk);
+    final zpwEnk = _pickString(loginInfo, ['zpw_enk']);
+    final serviceMap = _pickMap(loginInfo, ['zpw_service_map_v3']);
+    if (zpwEnk.isEmpty || serviceMap.isEmpty) {
+      throw ZcaNativeGroupException(
+        'Không lấy được zpw_enk/service_map từ getLoginInfo. '
+        'keys=${loginInfo.keys.join(',')}; rootKeys=${loginData.keys.join(',')}',
+      );
+    }
+    return loginInfo;
   }
 
   Future<List<String>> _fetchAllGroupIds(_ZcaLoginContext context) async {
@@ -276,10 +342,16 @@ class ZcaNativeGroupService {
       request.headers
         ..set(HttpHeaders.acceptHeader, 'application/json, text/plain, */*')
         ..set(HttpHeaders.acceptLanguageHeader, 'vi,en-US;q=0.9,en;q=0.8')
-        ..set(HttpHeaders.cookieHeader, credentials.cookie)
         ..set('Origin', 'https://chat.zalo.me')
         ..set(HttpHeaders.refererHeader, 'https://chat.zalo.me/')
         ..set(HttpHeaders.userAgentHeader, credentials.userAgent);
+      final cookieHeader = credentials.cookieHeaderFor(uri);
+      if (cookieHeader.isNotEmpty) {
+        request.headers.set(HttpHeaders.cookieHeader, cookieHeader);
+      }
+      debugPrint(
+        'ZCA request cookies for ${uri.host}: ${cookieHeader.split(';').map((part) => part.trim().split('=').first).where((name) => name.isNotEmpty).join(',')}',
+      );
       if (body != null) {
         final form = body.entries
             .map((entry) =>
@@ -307,9 +379,10 @@ class ZcaNativeGroupService {
     }
   }
 
-  _EncryptedLoginParams _buildEncryptedLoginParams(
+  _LoginParams _buildLoginParams(
     _ZcaCredentials credentials, {
     required int apiVersion,
+    required bool encryptParams,
   }) {
     final params = <String, dynamic>{};
     final data = {
@@ -318,6 +391,15 @@ class ZcaNativeGroupService {
       'language': credentials.language,
       'ts': DateTime.now().millisecondsSinceEpoch,
     };
+    String enk = '';
+    if (!encryptParams) {
+      params.addAll(data);
+      params['type'] = _apiType;
+      params['client_version'] = apiVersion;
+      params['signkey'] = _getSignKey('getlogininfo', params);
+      return _LoginParams(params, enk, encrypted: false);
+    }
+
     final encryptor = _ParamsEncryptor(
       type: _apiType,
       imei: credentials.imei,
@@ -334,7 +416,8 @@ class ZcaNativeGroupService {
     params['type'] = _apiType;
     params['client_version'] = apiVersion;
     params['signkey'] = _getSignKey('getlogininfo', params);
-    return _EncryptedLoginParams(params, encryptor.encryptKey);
+    enk = encryptor.encryptKey;
+    return _LoginParams(params, enk, encrypted: true);
   }
 
   Uri _makeUrl(
@@ -390,6 +473,7 @@ class ZcaNativeGroupException implements Exception {
 class _ZcaCredentials {
   const _ZcaCredentials({
     required this.cookie,
+    required this.cookieJar,
     required this.imei,
     required this.userAgent,
     required this.language,
@@ -398,11 +482,64 @@ class _ZcaCredentials {
   });
 
   final String cookie;
+  final List<_ZcaCookie> cookieJar;
   final String imei;
   final String userAgent;
   final String language;
   final String zpwEnk;
   final Map<String, dynamic> serviceMap;
+
+  String cookieHeaderFor(Uri uri) {
+    if (cookieJar.isEmpty) return cookie;
+    return _dedupeCookiesForUri(cookieJar, uri)
+        .map((cookie) => '${cookie.name}=${cookie.value}')
+        .join('; ');
+  }
+}
+
+class _ZcaCookie {
+  const _ZcaCookie({
+    required this.name,
+    required this.value,
+    required this.domain,
+    required this.path,
+    required this.hostOnly,
+  });
+
+  final String name;
+  final String value;
+  final String domain;
+  final String path;
+  final bool hostOnly;
+
+  String get normalizedDomain =>
+      domain.toLowerCase().replaceFirst(RegExp(r'^\.'), '');
+
+  bool matches(Uri uri) {
+    final host = uri.host.toLowerCase();
+    final domainMatches = hostOnly
+        ? host == normalizedDomain
+        : host == normalizedDomain || host.endsWith('.$normalizedDomain');
+    if (!domainMatches) return false;
+    final requestPath = uri.path.isEmpty ? '/' : uri.path;
+    return requestPath.startsWith(path);
+  }
+}
+
+List<_ZcaCookie> _dedupeCookiesForUri(List<_ZcaCookie> source, Uri uri) {
+  final matches = source.where((cookie) => cookie.matches(uri)).toList()
+    ..sort((a, b) {
+      final domainCompare = b.normalizedDomain.length.compareTo(
+        a.normalizedDomain.length,
+      );
+      if (domainCompare != 0) return domainCompare;
+      return b.path.length.compareTo(a.path.length);
+    });
+  final seen = <String>{};
+  return [
+    for (final cookie in matches)
+      if (seen.add(cookie.name)) cookie,
+  ];
 }
 
 class _ZcaLoginContext {
@@ -427,11 +564,12 @@ class _ZcaGroupInfo {
   final int memberCount;
 }
 
-class _EncryptedLoginParams {
-  const _EncryptedLoginParams(this.params, this.enk);
+class _LoginParams {
+  const _LoginParams(this.params, this.enk, {required this.encrypted});
 
   final Map<String, dynamic> params;
   final String enk;
+  final bool encrypted;
 }
 
 class _ParamsEncryptor {
@@ -522,6 +660,16 @@ String _decodeAesBase64(String secretKey, String data) {
   return utf8.decode(output);
 }
 
+String _decodeAesBase64WithUtf8Key(String key, String data) {
+  final decodedData = Uri.decodeComponent(data);
+  final output = _runAesCbcPkcs7(
+    key: Uint8List.fromList(utf8.encode(key)),
+    input: base64.decode(decodedData),
+    encrypt: false,
+  );
+  return utf8.decode(output);
+}
+
 String _encodeAesWithUtf8Key(
   String key,
   String message, {
@@ -601,6 +749,47 @@ Map<String, dynamic> _pickMap(
   List<String> keys,
 ) {
   return _pickNestedMap(source, keys);
+}
+
+Map<String, dynamic> _unwrapLoginInfo(Map<String, dynamic> source, String enk) {
+  var current = Map<String, dynamic>.from(source);
+  for (var depth = 0; depth < 10; depth++) {
+    final next = current['data'];
+    if (_pickString(current, ['zpw_enk']).isNotEmpty ||
+        _pickMap(current, ['zpw_service_map_v3']).isNotEmpty) {
+      return current;
+    }
+    if (next is Map) {
+      current = Map<String, dynamic>.from(next);
+      continue;
+    }
+    if (next is String && enk.isNotEmpty) {
+      current = _jsonMap(_decodeAesBase64WithUtf8Key(enk, next));
+      continue;
+    }
+    break;
+  }
+  return current;
+}
+
+List<_ZcaCookie> _parseCookieJar(Object? raw) {
+  if (raw is! List) return const <_ZcaCookie>[];
+  return raw.whereType<Map>().map((item) {
+    final map = Map<String, dynamic>.from(item);
+    return _ZcaCookie(
+      name: map['name']?.toString() ?? '',
+      value: map['value']?.toString() ?? '',
+      domain: map['domain']?.toString() ?? '',
+      path: map['path']?.toString().isNotEmpty == true
+          ? map['path'].toString()
+          : '/',
+      hostOnly: map['hostOnly'] == true,
+    );
+  }).where((cookie) {
+    return cookie.name.isNotEmpty &&
+        cookie.value.isNotEmpty &&
+        cookie.domain.isNotEmpty;
+  }).toList();
 }
 
 String _pickString(Map<String, dynamic> source, List<String> keys) {
