@@ -170,7 +170,6 @@ bool _isFallbackConversation(Conversation item) {
   ];
 
   if (blockedTitles.contains(title)) return false;
-  if (title.startsWith('zalo -')) return false;
   if (lastMessage.isEmpty) return true;
   return !blockedFragments.any(lastMessage.contains);
 }

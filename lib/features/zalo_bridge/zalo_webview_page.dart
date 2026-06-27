@@ -1,11 +1,16 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io' as io;
+import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:pointycastle/export.dart' as pc;
 
 import '../../app/theme.dart';
 import '../account/application/account_controller.dart';
@@ -54,6 +59,10 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
   bool _finishingLogin = false;
   bool _zaloConnectionSaved = false;
   bool _closeScheduled = false;
+  bool _nativeQrStarted = false;
+  bool _nativeQrCancelled = false;
+  final Map<String, String> _nativeQrCookies = <String, String>{};
+  Map<String, dynamic>? _nativeQrScanData;
 
   bool get _isChatPage =>
       Uri.tryParse(_currentUrl ?? '')?.host == 'chat.zalo.me';
@@ -65,11 +74,13 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
     _commandBus = ref.read(zaloWebCommandBusProvider);
     _commandBus.attach(_executeZaloWebCommand);
     _startCountdown();
+    unawaited(_startNativeQrLogin());
   }
 
   @override
   void dispose() {
     _countdownTimer?.cancel();
+    _nativeQrCancelled = true;
     _commandBus.detach(_executeZaloWebCommand);
     super.dispose();
   }
@@ -238,6 +249,11 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
   }
 
   Widget _buildQrEngineView() {
+    return const SizedBox.shrink();
+  }
+
+  // ignore: unused_element
+  Widget _buildLegacyWebQrEngineView() {
     return InAppWebView(
       initialUrlRequest: URLRequest(url: WebUri(_initialLoginUrl)),
       initialUserScripts: UnmodifiableListView<UserScript>([
@@ -334,6 +350,335 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
     });
   }
 
+  Future<void> _startNativeQrLogin() async {
+    if (_nativeQrStarted) return;
+    _nativeQrStarted = true;
+    _nativeQrCancelled = false;
+    _nativeQrCookies.clear();
+
+    try {
+      _setQrStatus('Đang tạo mã QR đăng nhập Zalo.', null);
+      final loginVersion = await _nativeLoadLoginVersion();
+      if (loginVersion.isEmpty) {
+        throw const _NativeQrException('Không lấy được phiên bản QR login.');
+      }
+      await _nativePostJson(
+        'https://id.zalo.me/account/logininfo',
+        {'continue': 'https://zalo.me/pc', 'v': loginVersion},
+        referer:
+            'https://id.zalo.me/account?continue=https%3A%2F%2Fzalo.me%2Fpc',
+      );
+      await _nativePostJson(
+        'https://id.zalo.me/account/verify-client',
+        {
+          'type': 'device',
+          'continue': 'https://zalo.me/pc',
+          'v': loginVersion,
+        },
+        referer:
+            'https://id.zalo.me/account?continue=https%3A%2F%2Fzalo.me%2Fpc',
+      );
+      final generated = await _nativePostJson(
+        'https://id.zalo.me/account/authen/qr/generate',
+        {'continue': 'https://zalo.me/pc', 'v': loginVersion},
+        referer:
+            'https://id.zalo.me/account?continue=https%3A%2F%2Fzalo.me%2Fpc',
+      );
+      final data = generated['data'];
+      if (data is! Map) {
+        throw _NativeQrException(
+          'QR generate không có data: ${jsonEncode(generated)}',
+        );
+      }
+      final code = data['code']?.toString() ?? '';
+      final image = data['image']?.toString() ?? '';
+      if (code.isEmpty || image.isEmpty) {
+        throw _NativeQrException(
+          'QR generate thiếu code/image: ${jsonEncode(generated)}',
+        );
+      }
+      if (!mounted || _nativeQrCancelled) return;
+      setState(() {
+        _qrDataUrl = image.startsWith('data:image')
+            ? image
+            : 'data:image/png;base64,$image';
+        _qrImageUrl = null;
+        _lastError = null;
+        _statusMessage = 'Quét QR bằng Zalo để liên kết.';
+      });
+      debugPrint('ZCA QR API generated code=${code.takePrefix(16)}');
+      await _nativeWaitForScan(loginVersion, code);
+      await _nativeWaitForConfirm(loginVersion, code);
+      await _nativeCheckSession();
+      Map<String, dynamic> userInfo = const <String, dynamic>{};
+      try {
+        userInfo = await _nativeGetUserInfo();
+      } catch (error) {
+        debugPrint('ZCA QR API userinfo skipped: $error');
+      }
+      await _finishNativeQrLogin(userInfo);
+    } catch (error) {
+      debugPrint('ZCA QR API login failed: $error');
+      if (!mounted || _nativeQrCancelled) return;
+      setState(() {
+        _lastError = error.toString();
+        _statusMessage = 'Không tạo/hoàn tất được QR native.';
+      });
+    }
+  }
+
+  void _setQrStatus(String status, String? error) {
+    if (!mounted) return;
+    setState(() {
+      _statusMessage = status;
+      _lastError = error;
+    });
+  }
+
+  Future<String> _nativeLoadLoginVersion() async {
+    final response = await _nativeRequest(
+      'GET',
+      Uri.parse(
+        'https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me%2F',
+      ),
+      referer: 'https://chat.zalo.me/',
+      accept:
+          'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    );
+    final match = RegExp(r'https:\/\/stc-zlogin\.zdn\.vn\/main-([\d.]+)\.js')
+        .firstMatch(response);
+    return match?.group(1) ?? '';
+  }
+
+  Future<void> _nativeWaitForScan(String version, String code) async {
+    while (!_nativeQrCancelled) {
+      final result = await _nativePostJson(
+        'https://id.zalo.me/account/authen/qr/waiting-scan',
+        {
+          'code': code,
+          'continue': 'https://chat.zalo.me/',
+          'v': version,
+        },
+        referer:
+            'https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me%2F',
+      );
+      final errorCode = result['error_code']?.toString();
+      if (errorCode == '8') continue;
+      if (errorCode == '-14') {
+        throw const _NativeQrException(
+          'QR đã hết hạn. Bấm Tải lại QR để lấy mã mới.',
+        );
+      }
+      if (result['data'] is! Map) {
+        debugPrint('ZCA QR API scan unexpected: ${jsonEncode(result)}');
+        throw const _NativeQrException('Không nhận được trạng thái scan QR.');
+      }
+      _nativeQrScanData = Map<String, dynamic>.from(result['data'] as Map);
+      _zaloDisplayName = _nativeQrScanData?['display_name']?.toString() ??
+          _nativeQrScanData?['name']?.toString() ??
+          _zaloDisplayName;
+      _zaloAvatarUrl = _nativeQrScanData?['avatar']?.toString() ??
+          _nativeQrScanData?['avatar_url']?.toString() ??
+          _zaloAvatarUrl;
+      if (!mounted) return;
+      setState(() {
+        _qrScanned = true;
+        _statusMessage = 'Đã quét QR. Hãy xác nhận đăng nhập trên Zalo.';
+      });
+      return;
+    }
+  }
+
+  Future<void> _nativeWaitForConfirm(String version, String code) async {
+    while (!_nativeQrCancelled) {
+      final result = await _nativePostJson(
+        'https://id.zalo.me/account/authen/qr/waiting-confirm',
+        {
+          'code': code,
+          'gToken': '',
+          'gAction': 'CONFIRM_QR',
+          'continue': 'https://chat.zalo.me/',
+          'v': version,
+        },
+        referer:
+            'https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me%2F',
+      );
+      final errorCode = result['error_code']?.toString();
+      if (errorCode == '8') continue;
+      if (errorCode == '-13') {
+        throw const _NativeQrException('Bạn đã từ chối đăng nhập QR.');
+      }
+      if (errorCode != '0') {
+        throw _NativeQrException('QR confirm lỗi: ${jsonEncode(result)}');
+      }
+      if (!mounted) return;
+      setState(() {
+        _loggedIn = true;
+        _statusMessage = 'Đã xác nhận. Đang nhận session Zalo...';
+      });
+      return;
+    }
+  }
+
+  Future<void> _nativeCheckSession() async {
+    await _nativeRequest(
+      'GET',
+      Uri.parse(
+        'https://id.zalo.me/account/checksession?continue=https%3A%2F%2Fchat.zalo.me%2Findex.html',
+      ),
+      referer:
+          'https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me%2F',
+      accept:
+          'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    );
+  }
+
+  Future<Map<String, dynamic>> _nativeGetUserInfo() async {
+    final raw = await _nativeRequest(
+      'GET',
+      Uri.parse('https://jr.chat.zalo.me/jr/userinfo'),
+      referer: 'https://chat.zalo.me/',
+      accept: '*/*',
+    );
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    throw const _NativeQrException('UserInfo không hợp lệ.');
+  }
+
+  Future<void> _finishNativeQrLogin(Map<String, dynamic> userInfo) async {
+    final infoRoot = userInfo['data'];
+    final info = infoRoot is Map && infoRoot['info'] is Map
+        ? Map<String, dynamic>.from(infoRoot['info'] as Map)
+        : <String, dynamic>{};
+    final cookieHeader =
+        _nativeQrCookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+    if (!cookieHeader.contains('zpw_sek')) {
+      throw const _NativeQrException('Session QR thiếu zpw_sek.');
+    }
+    _zaloDisplayName = info['display_name']?.toString() ??
+        info['name']?.toString() ??
+        _zaloDisplayName;
+    _zaloAvatarUrl =
+        info['avatar']?.toString() ?? info['avatar_url']?.toString();
+    _zaloChatUid = info['uid']?.toString() ??
+        (infoRoot is Map ? infoRoot['uid']?.toString() : null) ??
+        _nativeQrScanData?['uid']?.toString();
+    _zaloCredentialPayload = _mergeCredentialPayload(_zaloCredentialPayload, {
+      'source': 'zca-native-qr-api',
+      'collectedAt': DateTime.now().toUtc().toIso8601String(),
+      'chatUid': _zaloChatUid ?? '',
+      'imei': _generateZaloUuid(_desktopUserAgent),
+      'userAgent': _desktopUserAgent,
+      'language': 'vi',
+      'cookies': cookieHeader,
+      'zpwSek': _nativeQrCookies['zpw_sek'] ?? '',
+      'zpsid': _nativeQrCookies['zpsid'] ?? '',
+      'zloginSession': _nativeQrCookies['zlogin_session'] ?? '',
+      'zpdid': _nativeQrCookies['zpdid'] ?? '',
+    });
+    if (!mounted) return;
+    setState(() {
+      _qrScanned = true;
+      _loggedIn = true;
+      _lastError = null;
+      _statusMessage = 'Đăng nhập Zalo thành công. Đang chuyển về Canh me...';
+    });
+    await _persistZaloConnection();
+    Future<void>.delayed(const Duration(milliseconds: 600), () {
+      if (mounted) widget.onClose?.call();
+    });
+  }
+
+  Future<Map<String, dynamic>> _nativePostJson(
+    String url,
+    Map<String, String> body, {
+    required String referer,
+  }) async {
+    final raw = await _nativeRequest(
+      'POST',
+      Uri.parse(url),
+      referer: referer,
+      accept: '*/*',
+      body: body,
+    );
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    throw _NativeQrException('$url trả JSON không hợp lệ.');
+  }
+
+  Future<String> _nativeRequest(
+    String method,
+    Uri uri, {
+    required String referer,
+    required String accept,
+    Map<String, String>? body,
+    int redirectDepth = 0,
+  }) async {
+    if (redirectDepth > 6) {
+      throw const _NativeQrException('QR redirect quá nhiều lần.');
+    }
+    final client = io.HttpClient()
+      ..connectionTimeout = const Duration(seconds: 35)
+      ..idleTimeout = const Duration(seconds: 35);
+    try {
+      final request = await client.openUrl(method, uri);
+      request.followRedirects = false;
+      request.headers
+        ..set('accept', accept)
+        ..set('accept-language', 'vi-VN,vi;q=0.9,en-US;q=0.6,en;q=0.5')
+        ..set('user-agent', _desktopUserAgent)
+        ..set('referer', referer)
+        ..set('sec-ch-ua', '"Chromium";v="124", "Google Chrome";v="124"')
+        ..set('sec-ch-ua-mobile', '?0')
+        ..set('sec-ch-ua-platform', '"macOS"')
+        ..set('referrer-policy', 'strict-origin-when-cross-origin');
+      final cookieHeader =
+          _nativeQrCookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+      if (cookieHeader.isNotEmpty) {
+        request.headers.set(io.HttpHeaders.cookieHeader, cookieHeader);
+      }
+      if (body != null) {
+        final form = body.entries
+            .map((e) =>
+                '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}')
+            .join('&');
+        final bytes = utf8.encode(form);
+        request.headers
+          ..set(
+            io.HttpHeaders.contentTypeHeader,
+            'application/x-www-form-urlencoded',
+          )
+          ..set(io.HttpHeaders.contentLengthHeader, bytes.length);
+        request.add(bytes);
+      }
+      final response = await request.close();
+      for (final cookie in response.cookies) {
+        if (cookie.name.isNotEmpty && cookie.value.isNotEmpty) {
+          _nativeQrCookies[cookie.name] = cookie.value;
+        }
+      }
+      final location = response.headers.value(io.HttpHeaders.locationHeader);
+      if (location != null && location.isNotEmpty) {
+        return _nativeRequest(
+          'GET',
+          uri.resolve(location),
+          referer: 'https://id.zalo.me/',
+          accept: accept,
+          redirectDepth: redirectDepth + 1,
+        );
+      }
+      final text = await utf8.decodeStream(response);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw _NativeQrException(
+          '${uri.path} HTTP ${response.statusCode}: ${text.takePrefix(180)}',
+        );
+      }
+      return text;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   String _freshLoginUrl() {
     _loginAttempt += 1;
     final separator = _zaloLoginUrl.contains('?') ? '&' : '?';
@@ -368,9 +713,6 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
               wrapWidth: 1024,
             );
           }
-          if (loggedIn) {
-            unawaited(_finishZaloLogin());
-          }
           if (dataUrl.isEmpty && imageUrl.isEmpty && !scanned && !loggedIn) {
             continue;
           }
@@ -385,11 +727,14 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
             if (chatUid.isNotEmpty) _zaloChatUid = chatUid;
             _lastError = null;
             _statusMessage = loggedIn
-                ? 'Đăng nhập Zalo thành công.'
+                ? 'Đã xác nhận đăng nhập. Đang dựng credential Zalo như APK...'
                 : scanned
                     ? 'Đã quét QR. Vui lòng xác nhận trên Zalo.'
                     : 'Đã tạo QR. Hãy quét bằng Zalo trên thiết bị khác.';
           });
+          if (loggedIn) {
+            unawaited(_completeQrConfirmWithNativeCredentials());
+          }
           // The APK extractor returns SVG QR data. Keep this DOM-extracted
           // image as the active source; bitmap cropping is intentionally not
           // promoted here because iOS WebView screenshots can return a blank
@@ -459,6 +804,25 @@ class _ZaloWebViewPageState extends ConsumerState<ZaloWebViewPage> {
   }
 
   Future<void> _handleLoadStop() async {
+    final cookieCredentials = await _collectStoredZaloCookieCredentials();
+    if (_hasUsableCredentialPayload(cookieCredentials)) {
+      _zaloCredentialPayload =
+          _mergeCredentialPayload(_zaloCredentialPayload, cookieCredentials!);
+      await _persistZaloConnection();
+      if (mounted) {
+        setState(() {
+          _qrScanned = true;
+          _loggedIn = true;
+          _lastError = null;
+          _statusMessage = 'Đã có phiên Zalo. Đang chuyển về Canh me...';
+        });
+        Future<void>.delayed(const Duration(milliseconds: 250), () {
+          if (mounted) widget.onClose?.call();
+        });
+      }
+      return;
+    }
+
     if (_isChatPage || await _hasLoggedInChatSession()) {
       await _installZaloBridge();
       await _persistZaloConnection();
@@ -530,9 +894,13 @@ JSON.stringify((() => {
       await controller.evaluateJavascript(source: _qrExtractorScript);
       await Future<void>.delayed(const Duration(milliseconds: 500));
       await controller.evaluateJavascript(source: 'window.__zautoFindQr?.();');
-      await controller.evaluateJavascript(
-        source: 'window.__zautoFetchQrApi?.();',
-      );
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      if (!mounted) return;
+      if (_qrDataUrl == null && _qrImageUrl == null) {
+        await controller.evaluateJavascript(
+          source: 'window.__zautoFetchQrApi?.();',
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -584,7 +952,449 @@ JSON.stringify((() => {
         );
   }
 
+  bool _hasUsableCredentialPayload(Map<String, dynamic>? payload) {
+    if (payload == null) return false;
+    String pick(String key) => (payload[key] ?? '').toString();
+    if (pick('imei').isNotEmpty && pick('secretKey').isNotEmpty) return true;
+    final cookies =
+        pick('cookies').isNotEmpty ? pick('cookies') : pick('cookie');
+    final zpwSek = pick('zpwSek').isNotEmpty ? pick('zpwSek') : pick('zpw_sek');
+    if (pick('imei').isNotEmpty && cookies.isNotEmpty && zpwSek.isNotEmpty) {
+      return true;
+    }
+    final endpoints = payload['endpoints'];
+    if (endpoints is Map) {
+      for (final value in endpoints.values) {
+        if (value is Map) {
+          final text = [
+            value['text'],
+            jsonEncode(value['json'] ?? const {}),
+          ].join(' ');
+          if (text.contains('zpw_sek') &&
+              (text.contains('secretKey') || text.contains('imei'))) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  Future<void> _completeQrConfirmWithNativeCredentials() async {
+    if (_finishingLogin) return;
+    if (mounted) {
+      setState(() {
+        _qrScanned = true;
+        _loggedIn = false;
+        _lastError = null;
+        _statusMessage =
+            'Đã xác nhận QR. Đang lấy credential/session Zalo giống APK...';
+      });
+    }
+
+    await Future<void>.delayed(const Duration(milliseconds: 1600));
+    final nativeCredentials = await _collectNativeZaloCredentials();
+    if (nativeCredentials != null) {
+      _zaloCredentialPayload = _mergeCredentialPayload(
+        _zaloCredentialPayload,
+        nativeCredentials,
+      );
+      debugPrint(
+        'Zalo native credentials candidate: ${jsonEncode(_zaloCredentialPayload)}',
+        wrapWidth: 1024,
+      );
+    }
+
+    if (_hasUsableCredentialPayload(_zaloCredentialPayload)) {
+      await _finishZaloLogin();
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _loggedIn = false;
+      _lastError =
+          'Đã xác nhận QR nhưng chưa dựng được credential Zalo Web/ZCA. Không tạo QR mới.';
+      _statusMessage =
+          'QR đã xác nhận, nhưng thiếu credential/session để tải nhóm. Đang giữ phiên để kiểm tra.';
+    });
+  }
+
+  Map<String, dynamic> _mergeCredentialPayload(
+    Map<String, dynamic>? previous,
+    Map<String, dynamic> next,
+  ) {
+    final merged = <String, dynamic>{
+      if (previous != null) ...previous,
+      ...next,
+    };
+    final previousEndpoints = previous?['endpoints'];
+    final nextEndpoints = next['endpoints'];
+    if (previousEndpoints is Map || nextEndpoints is Map) {
+      merged['endpoints'] = <String, dynamic>{
+        if (previousEndpoints is Map) ...previousEndpoints,
+        if (nextEndpoints is Map) ...nextEndpoints,
+      };
+    }
+    for (final key in const [
+      'imei',
+      'secretKey',
+      'zpwSek',
+      'zpwEnk',
+      'zcid',
+      'zcidExt',
+      'signKey',
+    ]) {
+      final current = (merged[key] ?? '').toString();
+      final previousValue = (previous?[key] ?? '').toString();
+      if (current.isEmpty && previousValue.isNotEmpty) {
+        merged[key] = previousValue;
+      }
+    }
+    return merged;
+  }
+
+  Future<Map<String, dynamic>?> _collectNativeZaloCredentials() async {
+    final controller = _controller;
+    if (controller == null) return null;
+
+    String pageCookies = '';
+    try {
+      pageCookies = (await controller.evaluateJavascript(
+            source: 'document.cookie || ""',
+          ))
+              ?.toString() ??
+          '';
+    } catch (_) {}
+
+    final cookies = <String, String>{};
+    void addCookieHeader(String header) {
+      for (final part in header.split(';')) {
+        final index = part.indexOf('=');
+        if (index <= 0) continue;
+        final name = part.substring(0, index).trim();
+        final value = part.substring(index + 1).trim();
+        if (name.isNotEmpty && value.isNotEmpty) cookies[name] = value;
+      }
+    }
+
+    addCookieHeader(pageCookies);
+    final cookieManager = CookieManager.instance();
+    for (final url in const [
+      'https://id.zalo.me/',
+      'https://chat.zalo.me/',
+      'https://wpa.chat.zalo.me/',
+    ]) {
+      try {
+        final webCookies = await cookieManager.getCookies(url: WebUri(url));
+        for (final cookie in webCookies) {
+          final name = cookie.name;
+          final value = cookie.value;
+          if (name.isNotEmpty && value.toString().isNotEmpty) {
+            cookies[name] = value.toString();
+          }
+        }
+      } catch (_) {}
+    }
+
+    final artifacts = <String, dynamic>{
+      'source': 'native-dart-qr-confirm',
+      'collectedAt': DateTime.now().toUtc().toIso8601String(),
+      'chatUid': _zaloChatUid ?? '',
+      'userAgent': _desktopUserAgent,
+      'language': 'vi',
+      'cookies': cookies.entries.map((e) => '${e.key}=${e.value}').join('; '),
+      'endpoints': <String, dynamic>{},
+    };
+
+    final endpoints = artifacts['endpoints']! as Map<String, dynamic>;
+    final client = io.HttpClient()
+      ..connectionTimeout = const Duration(seconds: 12)
+      ..idleTimeout = const Duration(seconds: 12);
+
+    try {
+      Future<Map<String, dynamic>> requestArtifact(
+        String method,
+        Uri uri, {
+        String? body,
+        Map<String, String> extraHeaders = const {},
+      }) async {
+        try {
+          final request = await client.openUrl(method, uri);
+          request.followRedirects = false;
+          request.headers.set('Accept', 'application/json, text/plain, */*');
+          request.headers.set('User-Agent', _desktopUserAgent);
+          request.headers.set('Origin', 'https://id.zalo.me');
+          request.headers.set('Referer', _zaloLoginUrl);
+          request.headers.set('X-Requested-With', 'XMLHttpRequest');
+          final cookieHeader =
+              cookies.entries.map((e) => '${e.key}=${e.value}').join('; ');
+          if (cookieHeader.isNotEmpty) {
+            request.headers.set(io.HttpHeaders.cookieHeader, cookieHeader);
+          }
+          for (final entry in extraHeaders.entries) {
+            request.headers.set(entry.key, entry.value);
+          }
+          if (body != null) {
+            request.headers.contentType = io.ContentType(
+              'application',
+              'x-www-form-urlencoded',
+              charset: 'utf-8',
+            );
+            request.write(body);
+          }
+          final response = await request.close();
+          final text = await utf8.decodeStream(response);
+          dynamic jsonValue;
+          try {
+            jsonValue = jsonDecode(text);
+          } catch (_) {}
+          final setCookie = response.cookies
+              .map((cookie) => '${cookie.name}=${cookie.value}')
+              .join('; ');
+          addCookieHeader(setCookie);
+          return {
+            'ok': response.statusCode >= 200 && response.statusCode < 300,
+            'status': response.statusCode,
+            'method': method,
+            'url': uri.toString(),
+            'text': text.length > 4000 ? text.substring(0, 4000) : text,
+            'json': jsonValue,
+            'setCookie': setCookie,
+            'redirect':
+                response.redirects.map((e) => e.location.toString()).toList(),
+          };
+        } catch (error) {
+          return {
+            'ok': false,
+            'status': 0,
+            'method': method,
+            'url': uri.toString(),
+            'error': error.toString(),
+          };
+        }
+      }
+
+      endpoints['idCheckSession'] = await requestArtifact(
+        'GET',
+        Uri.parse(
+          'https://id.zalo.me/account/checksession?continue=https%3A%2F%2Fchat.zalo.me%2Findex.html',
+        ),
+      );
+      endpoints['idLoginInfo'] = await requestArtifact(
+        'GET',
+        Uri.parse('https://id.zalo.me/account/logininfo'),
+      );
+      endpoints['idVerifyClient'] = await requestArtifact(
+        'POST',
+        Uri.parse('https://id.zalo.me/account/verify-client'),
+        body: Uri(queryParameters: {
+          'type': 'device',
+          'continue': 'https://chat.zalo.me/',
+          'computer_name': 'Zauto Pro',
+          'browser': 'Chrome',
+          'os': 'Mac OS',
+        }).query,
+      );
+      endpoints['wpaLoginInfoGet'] = await requestArtifact(
+        'GET',
+        Uri.parse('https://wpa.chat.zalo.me/api/login/getLoginInfo'),
+        extraHeaders: {
+          'Origin': 'https://chat.zalo.me',
+          'Referer': 'https://chat.zalo.me/',
+        },
+      );
+      endpoints['wpaLoginInfoPost'] = await requestArtifact(
+        'POST',
+        Uri.parse('https://wpa.chat.zalo.me/api/login/getLoginInfo'),
+        body: '',
+        extraHeaders: {
+          'Origin': 'https://chat.zalo.me',
+          'Referer': 'https://chat.zalo.me/',
+        },
+      );
+      endpoints['wpaServerInfoGet'] = await requestArtifact(
+        'GET',
+        Uri.parse('https://wpa.chat.zalo.me/api/login/getServerInfo'),
+        extraHeaders: {
+          'Origin': 'https://chat.zalo.me',
+          'Referer': 'https://chat.zalo.me/',
+        },
+      );
+      endpoints['wpaServerInfoPost'] = await requestArtifact(
+        'POST',
+        Uri.parse('https://wpa.chat.zalo.me/api/login/getServerInfo'),
+        body: '',
+        extraHeaders: {
+          'Origin': 'https://chat.zalo.me',
+          'Referer': 'https://chat.zalo.me/',
+        },
+      );
+      final encryptedServerInfoBodies = _buildEncryptedServerInfoBodies();
+      for (final entry in encryptedServerInfoBodies.entries) {
+        endpoints['wpaServerInfoEncrypted_${entry.key}'] =
+            await requestArtifact(
+          'POST',
+          Uri.parse('https://wpa.chat.zalo.me/api/login/getServerInfo'),
+          body: entry.value,
+          extraHeaders: {
+            'Origin': 'https://chat.zalo.me',
+            'Referer': 'https://chat.zalo.me/',
+          },
+        );
+      }
+    } finally {
+      client.close(force: true);
+    }
+
+    final flattened = jsonEncode(endpoints);
+    String findValue(List<String> keys) {
+      for (final key in keys) {
+        final regex = RegExp(
+          '"${RegExp.escape(key)}"\\s*:\\s*"([^"]+)"',
+          caseSensitive: false,
+        );
+        final match = regex.firstMatch(flattened);
+        if (match != null) return match.group(1) ?? '';
+      }
+      return '';
+    }
+
+    artifacts['imei'] = findValue(['imei', 'deviceId', 'device_id']);
+    artifacts['secretKey'] =
+        findValue(['secretKey', 'secret_key', 'skey', 'key']);
+    artifacts['zpwSek'] = findValue(['zpw_sek', 'zpwSek']);
+    artifacts['zpwEnk'] = findValue(['zpw_enk', 'zpwEnk']);
+    artifacts['zcid'] = findValue(['zcid']);
+    artifacts['zcidExt'] = findValue(['zcid_ext', 'zcidExt']);
+    artifacts['signKey'] = findValue(['signkey', 'signKey']);
+    artifacts['zpwSek'] = (artifacts['zpwSek'] ?? '').toString().isNotEmpty
+        ? artifacts['zpwSek']
+        : cookies['zpw_sek'] ?? '';
+    artifacts['zpsid'] = cookies['zpsid'] ?? '';
+    artifacts['zloginSession'] = cookies['zlogin_session'] ?? '';
+    artifacts['zpdid'] = cookies['zpdid'] ?? '';
+    return artifacts;
+  }
+
+  Future<Map<String, dynamic>?> _collectStoredZaloCookieCredentials() async {
+    final cookies = <String, String>{};
+    final cookieManager = CookieManager.instance();
+    for (final url in const [
+      'https://id.zalo.me/',
+      'https://chat.zalo.me/',
+      'https://wpa.chat.zalo.me/',
+    ]) {
+      try {
+        final webCookies = await cookieManager.getCookies(url: WebUri(url));
+        for (final cookie in webCookies) {
+          final name = cookie.name;
+          final value = cookie.value.toString();
+          if (name.isNotEmpty && value.isNotEmpty) {
+            cookies[name] = value;
+          }
+        }
+      } catch (_) {}
+    }
+    final zpwSek = cookies['zpw_sek'] ?? '';
+    if (zpwSek.isEmpty) return null;
+    return {
+      'source': 'webview-cookie-store',
+      'collectedAt': DateTime.now().toUtc().toIso8601String(),
+      'chatUid': _zaloChatUid ?? '',
+      'cookies': cookies.entries.map((e) => '${e.key}=${e.value}').join('; '),
+      'zpwSek': zpwSek,
+      'zpsid': cookies['zpsid'] ?? '',
+      'zloginSession': cookies['zlogin_session'] ?? '',
+      'zpdid': cookies['zpdid'] ?? '',
+    };
+  }
+
+  Map<String, String> _buildEncryptedServerInfoBodies() {
+    final imeiSeed = (_zaloChatUid?.isNotEmpty == true)
+        ? _zaloChatUid!
+        : DateTime.now().millisecondsSinceEpoch.toString();
+    final imei = 'zauto-$imeiSeed';
+    final basePayloads = <String, Map<String, dynamic>>{
+      'basic': {
+        'computer_name': 'Zauto Pro',
+        'browser': 'Chrome',
+        'os': 'Mac OS',
+        'imei': imei,
+      },
+      'client': {
+        'computer_name': 'Zauto Pro',
+        'browser': 'Chrome',
+        'os': 'Mac OS',
+        'imei': imei,
+        'client_version': 665,
+        'zpw_ver': 665,
+        'zpw_type': 30,
+      },
+      'device': {
+        'computer_name': 'Zauto Pro',
+        'browser': 'Chrome',
+        'os': 'Mac OS',
+        'imei': imei,
+        'device_id': imei,
+        'active_device_id': imei,
+        'skip_device_kick': false,
+      },
+    };
+    final ivs = <String, Uint8List>{
+      'zero': Uint8List(16),
+      'lower': Uint8List.fromList(utf8.encode('0123456789abcdef')),
+      'upper': Uint8List.fromList(utf8.encode('0123456789ABCDEF')),
+    };
+    final bodies = <String, String>{};
+    for (final payloadEntry in basePayloads.entries) {
+      final jsonPayload = jsonEncode(payloadEntry.value);
+      for (final ivEntry in ivs.entries) {
+        final encrypted =
+            _encryptLoginParamsCandidate(jsonPayload, ivEntry.value);
+        if (encrypted.isEmpty) continue;
+        bodies['${payloadEntry.key}_${ivEntry.key}'] =
+            Uri(queryParameters: {'params': encrypted}).query;
+      }
+    }
+    return bodies;
+  }
+
+  String _encryptLoginParamsCandidate(String plainText, Uint8List iv) {
+    try {
+      final key = _hexToBytes('3FC4F0D2AB50057BCE0D90D9187A22B1');
+      final cipher = pc.PaddedBlockCipherImpl(
+        pc.PKCS7Padding(),
+        pc.CBCBlockCipher(pc.AESEngine()),
+      )..init(
+          true,
+          pc.PaddedBlockCipherParameters<pc.ParametersWithIV<pc.KeyParameter>,
+              pc.CipherParameters>(
+            pc.ParametersWithIV<pc.KeyParameter>(pc.KeyParameter(key), iv),
+            null,
+          ),
+        );
+      final input = Uint8List.fromList(utf8.encode(plainText));
+      return base64Encode(cipher.process(input));
+    } catch (error) {
+      debugPrint('Zalo encryptLoginParams candidate failed: $error');
+      return '';
+    }
+  }
+
+  Uint8List _hexToBytes(String hex) {
+    final result = Uint8List(hex.length ~/ 2);
+    for (var i = 0; i < result.length; i++) {
+      result[i] = int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16);
+    }
+    return result;
+  }
+
   Future<void> _reloadQr() async {
+    _nativeQrCancelled = true;
+    _nativeQrStarted = false;
+    _nativeQrCookies.clear();
+    _nativeQrScanData = null;
     _startCountdown();
     setState(() {
       _qrDataUrl = null;
@@ -601,8 +1411,7 @@ JSON.stringify((() => {
     });
     await _controller?.evaluateJavascript(
         source: 'window.__zautoStopQrPolling?.();');
-    await _controller?.loadUrl(
-        urlRequest: URLRequest(url: WebUri(_freshLoginUrl())));
+    unawaited(_startNativeQrLogin());
   }
 
   Future<void> _finishZaloLogin() async {
@@ -625,7 +1434,11 @@ JSON.stringify((() => {
     if (!mounted) return;
     await _persistZaloConnection();
     await _controller?.loadUrl(
-      urlRequest: URLRequest(url: WebUri('https://chat.zalo.me/')),
+      urlRequest: URLRequest(
+        url: WebUri(
+          'https://id.zalo.me/account/checksession?continue=https%3A%2F%2Fchat.zalo.me%2Findex.html',
+        ),
+      ),
     );
     await Future<void>.delayed(const Duration(milliseconds: 900));
     await _installZaloBridge();
@@ -657,6 +1470,36 @@ JSON.stringify((() => {
       message: 'Cần đăng nhập Zalo bằng màn QR trước khi thao tác tin nhắn.',
     );
   }
+}
+
+class _NativeQrException implements Exception {
+  const _NativeQrException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+extension _ZaloQrStringDebug on String {
+  String takePrefix(int length) =>
+      this.length <= length ? this : substring(0, length);
+}
+
+String _generateZaloUuid(String userAgent) {
+  final random = Random.secure();
+  int next(int max) => random.nextInt(max);
+  String hex(int value, int width) =>
+      value.toRadixString(16).padLeft(width, '0');
+  final uuid = [
+    hex(next(0x100000000), 8),
+    hex(next(0x10000), 4),
+    hex(0x4000 | next(0x1000), 4),
+    hex(0x8000 | next(0x4000), 4),
+    '${hex(next(0x1000000), 6)}${hex(next(0x1000000), 6)}',
+  ].join('-');
+  final uaHash = crypto.md5.convert(utf8.encode(userAgent));
+  return '$uuid-$uaHash';
 }
 
 class _QrHeader extends StatelessWidget {
@@ -1385,7 +2228,7 @@ const String _qrExtractorScript = r'''
         chatUid: window.__zautoQrChatUid || ''
       });
       try {
-        location.href = 'https://chat.zalo.me/';
+        location.href = 'https://id.zalo.me/account/checksession?continue=https%3A%2F%2Fchat.zalo.me%2Findex.html';
       } catch (_) {}
       return true;
     }
@@ -1542,7 +2385,11 @@ const String _qrExtractorScript = r'''
           zcaCredentials
         });
         try {
-          location.href = String(data.url || data.redirect || 'https://chat.zalo.me/');
+          location.href = String(
+            data.url ||
+            data.redirect ||
+            'https://id.zalo.me/account/checksession?continue=https%3A%2F%2Fchat.zalo.me%2Findex.html'
+          );
         } catch (_) {}
         return;
       }

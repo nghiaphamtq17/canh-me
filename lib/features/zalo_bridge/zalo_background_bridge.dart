@@ -127,8 +127,10 @@ class _ZaloBackgroundBridgeState extends ConsumerState<ZaloBackgroundBridge> {
       await controller.evaluateJavascript(
         source: r'''
 (() => {
-  if (window.__zautoRequestedInitialSync) return;
-  window.__zautoRequestedInitialSync = true;
+  if (!window.__zautoRequestedInitialSync) {
+    window.__zautoRequestedInitialSync = true;
+  }
+  try { window.__zautoRefreshData?.(); } catch (_) {}
   const selectors = [
     '[data-translate-inner="STR_CONVERSATION"]',
     '[data-id="conversation"]',

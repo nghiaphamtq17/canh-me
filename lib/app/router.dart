@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,11 +9,13 @@ import 'apk_svg_icon.dart';
 import '../features/account/application/account_controller.dart';
 import '../features/account/presentation/account_page.dart';
 import '../features/dashboard/presentation/dashboard_page.dart';
+import '../features/messages/application/conversations_controller.dart';
 import '../features/messages/presentation/messages_page.dart';
 import '../features/notifications/presentation/notifications_page.dart';
 import '../features/settings/presentation/settings_page.dart';
 import '../features/zalo_bridge/zalo_background_bridge.dart';
 import '../features/zalo_bridge/zalo_webview_page.dart';
+import '../features/zalo_bridge/zca/zca_native_group_service.dart';
 
 class AppRouter extends ConsumerStatefulWidget {
   const AppRouter({super.key});
@@ -132,7 +136,7 @@ class _AppRouterState extends ConsumerState<AppRouter> {
     return [
       DashboardPage(
         onLinkZalo: _openZaloWeb,
-        onRefreshGroups: _refreshZaloGroups,
+        onRefreshGroups: _requestZaloGroupsRefresh,
       ),
       const MessagesPage(),
       const SettingsPage(),
@@ -154,7 +158,7 @@ class _AppRouterState extends ConsumerState<AppRouter> {
     });
   }
 
-  void _refreshZaloGroups() {
+  Future<void> _refreshZaloGroups() async {
     final session = ref.read(accountControllerProvider);
     if (!session.hasZaloCredentials) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -166,7 +170,29 @@ class _AppRouterState extends ConsumerState<AppRouter> {
       );
       return;
     }
-    ref.read(zaloBackgroundRefreshTickProvider.notifier).state++;
+    try {
+      final groups = await ref
+          .read(zcaNativeGroupServiceProvider)
+          .fetchAllGroupConversations();
+      await ref
+          .read(conversationsControllerProvider.notifier)
+          .replaceZaloGroups(groups);
+      ref.read(zaloBackgroundRefreshTickProvider.notifier).state++;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Đã lấy ${groups.length} nhóm Zalo.')),
+      );
+    } catch (error) {
+      debugPrint('ZCA refresh groups failed: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Không lấy được danh sách nhóm: $error')),
+      );
+    }
+  }
+
+  void _requestZaloGroupsRefresh() {
+    unawaited(_refreshZaloGroups());
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Đang làm mới danh sách nhóm Zalo...')),
     );
@@ -176,6 +202,12 @@ class _AppRouterState extends ConsumerState<AppRouter> {
     final hasZaloCredentials = ref.watch(
       accountControllerProvider.select((session) => session.hasZaloCredentials),
     );
+    if (_showZaloWeb && hasZaloCredentials) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_showZaloWeb) return;
+        _closeZaloWeb();
+      });
+    }
 
     return Stack(
       children: [
@@ -193,7 +225,7 @@ class _AppRouterState extends ConsumerState<AppRouter> {
               ),
             ),
           ),
-        if (_showZaloWeb)
+        if (_showZaloWeb && !hasZaloCredentials)
           Positioned.fill(
             child: AnimatedOpacity(
               opacity: 1,

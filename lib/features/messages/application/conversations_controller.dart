@@ -37,6 +37,37 @@ class ConversationsController extends Notifier<List<Conversation>> {
     await _writeItems(nextState);
   }
 
+  Future<void> replaceZaloGroups(List<Conversation> conversations) async {
+    final currentById = {
+      for (final item in state) item.id: item,
+    };
+    final nextState =
+        conversations.where(_isMeaningfulConversation).map((conversation) {
+      final current = currentById[conversation.id];
+      if (current == null) return conversation;
+      return conversation.copyWith(
+        lastMessage: conversation.lastMessage.isNotEmpty
+            ? conversation.lastMessage
+            : current.lastMessage,
+        lastMessageAt: current.lastMessageAt.isAfter(conversation.lastMessageAt)
+            ? current.lastMessageAt
+            : conversation.lastMessageAt,
+        unreadCount: current.unreadCount > conversation.unreadCount
+            ? current.unreadCount
+            : conversation.unreadCount,
+        isNotifying: current.isNotifying,
+      );
+    }).toList()
+          ..sort((a, b) {
+            if (a.isNotifying != b.isNotifying) {
+              return a.isNotifying ? -1 : 1;
+            }
+            return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          });
+    state = nextState;
+    await _writeItems(nextState);
+  }
+
   Future<void> upsert(Conversation conversation) async {
     if (!_isMeaningfulConversation(conversation)) return;
     final items = [...state];

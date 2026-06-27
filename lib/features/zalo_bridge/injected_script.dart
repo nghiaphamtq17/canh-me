@@ -1,7 +1,9 @@
 const String zaloInjectedScript = r'''
 (function () {
-  if (window.__zautoBridgeInstalled) return;
+  var bridgeVersion = 'indexeddb-groups-v2';
+  if (window.__zautoBridgeInstalled && window.__zautoBridgeVersion === bridgeVersion) return;
   window.__zautoBridgeInstalled = true;
+  window.__zautoBridgeVersion = bridgeVersion;
 
   function getText(node) {
     if (!node) return '';
@@ -535,6 +537,189 @@ const String zaloInjectedScript = r'''
     } catch (_) {}
   }
 
+  function emitExtractedData(source, sourceUrl, extractedBatches) {
+    var conversations = [];
+    var messages = [];
+    var seenConversations = new Set();
+    var seenMessages = new Set();
+
+    extractedBatches.forEach(function (batch) {
+      (batch.conversations || []).forEach(function (item) {
+        var key = (item.id || item.title || '') + '|' + (item.title || '');
+        if (!key.trim() || seenConversations.has(key)) return;
+        seenConversations.add(key);
+        conversations.push(item);
+      });
+      (batch.messages || []).forEach(function (item) {
+        var key =
+          (item.conversationId || item.conversationTitle || '') +
+          '|' +
+          (item.messageText || '') +
+          '|' +
+          (item.timestamp || '');
+        if (!key.trim() || seenMessages.has(key)) return;
+        seenMessages.add(key);
+        messages.push(item);
+      });
+    });
+
+    if (conversations.length === 0 && messages.length === 0) return;
+    emitDataSync({
+      source: source,
+      sourceUrl: sourceUrl,
+      timestamp: Date.now(),
+      conversations: conversations.slice(0, 1000),
+      messages: messages.slice(-500)
+    });
+  }
+
+  function openIndexedDb(name) {
+    return new Promise(function (resolve) {
+      try {
+        var request = indexedDB.open(name);
+        request.onerror = function () {
+          resolve(null);
+        };
+        request.onsuccess = function () {
+          resolve(request.result);
+        };
+        request.onblocked = function () {
+          resolve(null);
+        };
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  function readStoreItems(db, storeName, limit) {
+    return new Promise(function (resolve) {
+      var items = [];
+      try {
+        var transaction = db.transaction(storeName, 'readonly');
+        var store = transaction.objectStore(storeName);
+        var request = store.openCursor();
+        request.onerror = function () {
+          resolve(items);
+        };
+        request.onsuccess = function (event) {
+          var cursor = event.target.result;
+          if (!cursor || items.length >= limit) {
+            resolve(items);
+            return;
+          }
+          try {
+            items.push({
+              key: cursor.key,
+              value: cursor.value
+            });
+          } catch (_) {}
+          cursor.continue();
+        };
+      } catch (_) {
+        resolve(items);
+      }
+    });
+  }
+
+  function looksLikeUsefulStore(name) {
+    var lower = String(name || '').toLowerCase();
+    return (
+      lower.includes('group') ||
+      lower.includes('conv') ||
+      lower.includes('conversation') ||
+      lower.includes('thread') ||
+      lower.includes('chat') ||
+      lower.includes('msg') ||
+      lower.includes('friend') ||
+      lower.includes('recent') ||
+      lower.includes('pin') ||
+      lower.includes('contact') ||
+      lower.includes('user') ||
+      lower.includes('data')
+    );
+  }
+
+  async function scanIndexedDbForZaloData() {
+    if (!window.indexedDB || !indexedDB.databases) {
+      try { console.log('zauto indexeddb unavailable'); } catch (_) {}
+      return;
+    }
+    if (window.__zautoIndexedDbScanRunning) return;
+    window.__zautoIndexedDbScanRunning = true;
+    try {
+      var databases = await indexedDB.databases();
+      try { console.log('zauto indexeddb databases=' + databases.length); } catch (_) {}
+      var uidHint = '';
+      try {
+        var uidMatch = JSON.stringify(databases).match(/(?:zdb|r_db|msginfo|sync|media)_([0-9]+)/);
+        uidHint = uidMatch ? uidMatch[1] : '';
+      } catch (_) {}
+
+      var batches = [];
+      var scannedStores = 0;
+      var scannedRows = 0;
+      for (var i = 0; i < databases.length; i++) {
+        var dbName = databases[i] && databases[i].name;
+        if (!dbName || !/zdb|r_db|msginfo|sync|zlocalstorage|zsecure|trust|media/i.test(dbName)) {
+          continue;
+        }
+
+        var db = await openIndexedDb(dbName);
+        if (!db) continue;
+        var storeNames = Array.prototype.slice.call(db.objectStoreNames || []);
+        for (var s = 0; s < storeNames.length; s++) {
+          var storeName = storeNames[s];
+          if (!looksLikeUsefulStore(storeName) && storeNames.length > 8) continue;
+          var rows = await readStoreItems(db, storeName, 1200);
+          scannedStores++;
+          scannedRows += rows.length;
+          if (!rows.length) continue;
+          var sourceUrl = 'indexeddb://' + dbName + '/' + storeName;
+          var extracted = extractZaloData(
+            {
+              rows: rows,
+              dbName: dbName,
+              storeName: storeName,
+              uidHint: uidHint
+            },
+            sourceUrl
+          );
+          if (extracted.conversations.length || extracted.messages.length) {
+            try {
+              console.log(
+                'zauto indexeddb extracted ' +
+                  extracted.conversations.length +
+                  ' conversations, ' +
+                  extracted.messages.length +
+                  ' messages from ' +
+                  sourceUrl
+              );
+            } catch (_) {}
+            batches.push(extracted);
+          }
+        }
+        try {
+          db.close();
+        } catch (_) {}
+      }
+      try {
+        console.log(
+          'zauto indexeddb scanned stores=' +
+            scannedStores +
+            ' rows=' +
+            scannedRows +
+            ' batches=' +
+            batches.length
+        );
+      } catch (_) {}
+      emitExtractedData('indexeddb', 'indexeddb://zalo', batches);
+    } catch (_) {
+    } finally {
+      window.__zautoIndexedDbScanRunning = false;
+    }
+  }
+
   function installNetworkObserver() {
     if (window.__zautoNetworkObserverInstalled) return;
     window.__zautoNetworkObserverInstalled = true;
@@ -767,6 +952,10 @@ const String zaloInjectedScript = r'''
             .catch(function () {});
         } catch (_) {}
       });
+    } catch (_) {}
+
+    try {
+      scanIndexedDbForZaloData();
     } catch (_) {}
 
     try {
