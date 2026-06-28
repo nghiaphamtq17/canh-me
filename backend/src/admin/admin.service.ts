@@ -1,0 +1,253 @@
+import {
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import {ConfigService} from '@nestjs/config';
+import {InjectModel} from '@nestjs/mongoose';
+import {createHmac, timingSafeEqual} from 'crypto';
+import {Model, Types} from 'mongoose';
+import {UserSettings} from '../settings/user-settings.schema';
+import {User} from '../users/user.schema';
+import {ZaloGroup} from '../zalo-groups/zalo-group.schema';
+
+type AdminLogin = {
+  username?: string;
+  password?: string;
+};
+
+type AdminUserUpdate = {
+  fullName?: string;
+  subscriptionStatus?: 'trial' | 'active' | 'expired';
+  subscriptionExpiresAt?: string;
+};
+
+type AdminSettingsUpdate = Partial<{
+  replyTemplate: string;
+  rideSpeechTemplate: string;
+  includeKeywords: string[];
+  excludeKeywords: string[];
+  notifyOnRide: boolean;
+  playRideSound: boolean;
+  dedupeNotifications: boolean;
+  filterNotifications: boolean;
+  readRideNotification: boolean;
+  notificationDuration: number;
+  autoSkipSeconds: number;
+  readSpeed: number;
+  notificationFontSize: number;
+  tapToQuickReceive: boolean;
+  swipeToReply: boolean;
+  buttonPosition: string;
+  autoAccept: boolean;
+}>;
+
+@Injectable()
+export class AdminService {
+  constructor(
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    @InjectModel(UserSettings.name)
+    private readonly settingsModel: Model<UserSettings>,
+    @InjectModel(ZaloGroup.name) private readonly groupModel: Model<ZaloGroup>,
+    private readonly config: ConfigService,
+  ) {}
+
+  login(input: AdminLogin) {
+    const username = this.config.get<string>('ADMIN_USERNAME', 'admin123');
+    const password = this.config.get<string>('ADMIN_PASSWORD', 'admin123');
+    if (input.username !== username || input.password !== password) {
+      throw new UnauthorizedException('Sai tài khoản admin hoặc mật khẩu.');
+    }
+    return {
+      accessToken: this.signAdminToken(username),
+      username,
+    };
+  }
+
+  assertAdmin(authHeader?: string) {
+    const token = authHeader?.replace(/^Bearer\s+/i, '').trim();
+    if (!token || !this.verifyAdminToken(token)) {
+      throw new UnauthorizedException('Phiên admin không hợp lệ.');
+    }
+  }
+
+  async overview() {
+    const now = new Date();
+    const [totalUsers, activeUsers, expiredUsers, linkedGroups, watchingGroups] =
+      await Promise.all([
+        this.userModel.countDocuments(),
+        this.userModel.countDocuments({
+          subscriptionStatus: 'active',
+          subscriptionExpiresAt: {$gte: now},
+        }),
+        this.userModel.countDocuments({
+          $or: [
+            {subscriptionStatus: 'expired'},
+            {subscriptionExpiresAt: {$lt: now}},
+          ],
+        }),
+        this.groupModel.countDocuments({existsInLatestSync: true}),
+        this.groupModel.countDocuments({
+          existsInLatestSync: true,
+          isWatching: true,
+        }),
+      ]);
+    return {totalUsers, activeUsers, expiredUsers, linkedGroups, watchingGroups};
+  }
+
+  async listUsers() {
+    const users = await this.userModel
+      .find()
+      .sort({createdAt: -1})
+      .lean()
+      .exec();
+    const userIds = users.map(user => user._id);
+    const groupStats = await this.groupModel.aggregate<{
+      _id: Types.ObjectId;
+      totalGroups: number;
+      watchingGroups: number;
+    }>([
+      {$match: {userId: {$in: userIds}, existsInLatestSync: true}},
+      {
+        $group: {
+          _id: '$userId',
+          totalGroups: {$sum: 1},
+          watchingGroups: {$sum: {$cond: ['$isWatching', 1, 0]}},
+        },
+      },
+    ]);
+    const statsByUser = new Map(groupStats.map(item => [String(item._id), item]));
+    return users.map(user => ({
+      id: String(user._id),
+      phone: user.phone,
+      fullName: user.fullName,
+      subscriptionStatus: user.subscriptionStatus,
+      subscriptionExpiresAt: user.subscriptionExpiresAt,
+      createdAt: (user as {createdAt?: Date}).createdAt,
+      totalGroups: statsByUser.get(String(user._id))?.totalGroups ?? 0,
+      watchingGroups: statsByUser.get(String(user._id))?.watchingGroups ?? 0,
+    }));
+  }
+
+  async getUserDetail(userId: string) {
+    const ownerId = this.toObjectId(userId);
+    const user = await this.userModel.findById(ownerId).lean().exec();
+    if (!user) throw new NotFoundException('Không tìm thấy tài khoản.');
+    const [settings, groups] = await Promise.all([
+      this.settingsModel
+        .findOneAndUpdate(
+          {userId: ownerId},
+          {$setOnInsert: {userId: ownerId}},
+          {new: true, upsert: true},
+        )
+        .lean()
+        .exec(),
+      this.groupModel
+        .find({userId: ownerId})
+        .sort({existsInLatestSync: -1, title: 1})
+        .lean()
+        .exec(),
+    ]);
+
+    return {
+      user: {
+        id: String(user._id),
+        phone: user.phone,
+        fullName: user.fullName,
+        subscriptionStatus: user.subscriptionStatus,
+        subscriptionExpiresAt: user.subscriptionExpiresAt,
+        createdAt: (user as {createdAt?: Date}).createdAt,
+        updatedAt: (user as {updatedAt?: Date}).updatedAt,
+      },
+      settings,
+      groups: groups.map(group => ({
+        id: String(group._id),
+        zaloGroupId: group.zaloGroupId,
+        title: group.title,
+        avatarUrl: group.avatarUrl,
+        memberCount: group.memberCount,
+        isWatching: group.isWatching,
+        existsInLatestSync: group.existsInLatestSync,
+        lastVerifiedAt: group.lastVerifiedAt,
+      })),
+    };
+  }
+
+  async updateUser(userId: string, input: AdminUserUpdate) {
+    const update: Record<string, unknown> = {};
+    if (typeof input.fullName === 'string') update.fullName = input.fullName.trim();
+    if (input.subscriptionStatus) {
+      update.subscriptionStatus = input.subscriptionStatus;
+    }
+    if (input.subscriptionExpiresAt) {
+      update.subscriptionExpiresAt = new Date(input.subscriptionExpiresAt);
+    }
+    const user = await this.userModel
+      .findByIdAndUpdate(this.toObjectId(userId), {$set: update}, {new: true})
+      .lean()
+      .exec();
+    if (!user) throw new NotFoundException('Không tìm thấy tài khoản.');
+    return this.getUserDetail(String(user._id));
+  }
+
+  async updateSettings(userId: string, input: AdminSettingsUpdate) {
+    const ownerId = this.toObjectId(userId);
+    const settings = await this.settingsModel
+      .findOneAndUpdate(
+        {userId: ownerId},
+        {$set: input, $setOnInsert: {userId: ownerId}},
+        {new: true, upsert: true},
+      )
+      .lean()
+      .exec();
+    return settings;
+  }
+
+  async updateGroup(userId: string, zaloGroupId: string, input: {isWatching?: boolean}) {
+    const group = await this.groupModel
+      .findOneAndUpdate(
+        {userId: this.toObjectId(userId), zaloGroupId},
+        {$set: {isWatching: Boolean(input.isWatching)}},
+        {new: true},
+      )
+      .lean()
+      .exec();
+    if (!group) throw new NotFoundException('Không tìm thấy nhóm Zalo.');
+    return group;
+  }
+
+  private toObjectId(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new NotFoundException('ID không hợp lệ.');
+    }
+    return new Types.ObjectId(id);
+  }
+
+  private signAdminToken(username: string) {
+    const payload = Buffer.from(
+      JSON.stringify({username, iat: Date.now()}),
+    ).toString('base64url');
+    const signature = this.signature(payload);
+    return `${payload}.${signature}`;
+  }
+
+  private verifyAdminToken(token: string) {
+    const [payload, signature] = token.split('.');
+    if (!payload || !signature) return false;
+    const expected = this.signature(payload);
+    return this.safeEqual(signature, expected);
+  }
+
+  private signature(payload: string) {
+    const secret = this.config.get<string>('ADMIN_SECRET')
+      || this.config.get<string>('JWT_SECRET')
+      || 'canh-me-admin-secret';
+    return createHmac('sha256', secret).update(payload).digest('base64url');
+  }
+
+  private safeEqual(left: string, right: string) {
+    const a = Buffer.from(left);
+    const b = Buffer.from(right);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+}

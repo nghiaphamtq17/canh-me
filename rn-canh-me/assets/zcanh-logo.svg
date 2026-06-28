@@ -1,0 +1,6 @@
+<svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="200" height="200" rx="48" fill="#0052ff"/>
+  <path d="M60 60H140L100 100L140 100L60 140L100 100L60 100L100 60Z" fill="white" fill-opacity="0.1" style="mix-blend-mode:overlay"/>
+  <path d="M65 65H135L85 115H135L65 135L115 85H65L65 65Z" fill="white" stroke="white" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="100" cy="100" r="70" stroke="white" stroke-width="2" stroke-dasharray="8 8" opacity="0.3"/>
+</svg>

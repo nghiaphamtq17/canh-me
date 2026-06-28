@@ -1,0 +1,9 @@
+{
+  "name": "canh-me-zalo-engine",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.js",
+  "dependencies": {
+    "zca-js": "^2.1.2"
+  }
+}

@@ -1,6 +1,44 @@
-# Zauto Pro — Flutter rebuild
+# Canh me / Zauto Pro — RN + zca-js
 
-Bản dựng lại Zauto Pro 1.0.5 từ gói XAPK trong `apk-old-app/`, ưu tiên chạy và sửa lỗi trên iOS trước rồi mở rộng sang Android.
+Hướng hiện tại là React Native trong thư mục `rn-canh-me/`, chạy `zca-js` bằng `nodejs-mobile-react-native` ngay trong app mobile. Flutter rebuild cũ vẫn được giữ lại ở root để đối chiếu APK/UI, nhưng không còn là hướng chính cho QR/login/listen Zalo.
+
+## Chạy bản React Native iOS
+
+```bash
+cd rn-canh-me
+npm install
+cd ios
+HOME=/Users/cuzin/Documents/canh-me/rn-canh-me/.bundle-home bundle install
+HOME=/Users/cuzin/Documents/canh-me/rn-canh-me/.bundle-home bundle exec pod install
+cd ..
+npx react-native run-ios --simulator "iPhone 16 Plus"
+```
+
+Lưu ý:
+
+- `nodejs-assets/nodejs-project/main.js` là engine zca-js: tạo QR, nhận login success, lấy danh sách nhóm bằng `getAllGroups/getGroupInfo`, và bật listener tin nhắn.
+- `nodejs-assets/BUILD_NATIVE_MODULES.txt = 0` vì `zca-js` không cần native module Node.
+- `patches/nodejs-mobile-react-native+18.20.4.patch` sửa script iOS để không bắt Node 18 khi native modules đã tắt. Patch này tự áp dụng sau `npm install` qua `postinstall`.
+- Máy hiện có warning Node version vì RN 0.86 không thích Node 23. App vẫn build/run được, nhưng môi trường sạch hơn nên dùng Node 22.13+ hoặc Node 24.3+.
+
+## Kiểm tra nhanh
+
+```bash
+cd rn-canh-me
+npm run lint -- --max-warnings=0
+npx tsc --noEmit
+```
+
+## Luồng RN hiện tại
+
+- Tab **Canh me** hiển thị card liên kết khi chưa login.
+- Bấm **Liên kết ngay** để `zca-js` tạo QR login.
+- Sau khi Zalo xác nhận login, app tự chuyển sang tab **Tin nhắn**.
+- Tab **Tin nhắn** hiển thị toàn bộ nhóm lấy từ Zalo user.
+- Bật switch trên nhóm để đưa nhóm đó sang danh sách **Canh me**.
+- Listener của `zca-js` nhận tin nhắn mới và cảnh báo nếu tin thuộc nhóm đã bật canh.
+
+## Phần Flutter cũ
 
 App hiện đã dùng lại phần lớn luồng từ bản Flutter cũ: đăng nhập/đăng ký, dashboard, WebView QR Zalo, đồng bộ tin nhắn quan sát từ web Zalo, lọc từ khóa, thông báo cục bộ, mẫu từ khóa, tài khoản và branding/logo Zauto Pro.
 

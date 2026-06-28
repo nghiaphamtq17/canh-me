@@ -43,3 +43,15 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# React Native migration local caches
+/rn-canh-me/.bundle/
+/rn-canh-me/.bundle-home/
+/rn-canh-me/nodejs-assets/build-native-modules-*-helper-script-*.sh
+
+# NestJS backend local artifacts
+/backend/node_modules
+/backend/dist/
+/backend/.mongo-data/
+/backend/.env
+/backend/.mongo-log/

@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ZCanh Admin</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d0f14;
+      --panel: #171a22;
+      --panel-2: #1e2330;
+      --line: #2c3342;
+      --text: #f4f7fb;
+      --muted: #8e99ad;
+      --blue: #0052ff;
+      --blue-2: #2d8cff;
+      --green: #35c982;
+      --red: #ff5c6c;
+      --yellow: #f5b742;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 15% 10%, rgba(0,82,255,.18), transparent 30%),
+        radial-gradient(circle at 85% 0%, rgba(53,201,130,.12), transparent 28%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    button, input, select, textarea { font: inherit; }
+    button {
+      border: 0;
+      border-radius: 12px;
+      background: var(--blue);
+      color: white;
+      font-weight: 800;
+      padding: 11px 14px;
+      cursor: pointer;
+    }
+    button.secondary { background: #2a3140; color: #dce4f2; }
+    button.danger { background: #552331; color: #ffbdc6; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #10131a;
+      color: var(--text);
+      padding: 11px 12px;
+      outline: none;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    label { display: block; color: var(--muted); font-size: 13px; font-weight: 700; margin: 12px 0 7px; }
+    .login-wrap {
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+    }
+    .login-card {
+      width: min(430px, 100%);
+      background: rgba(23,26,34,.92);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 28px;
+      padding: 28px;
+      box-shadow: 0 24px 90px rgba(0,0,0,.45);
+    }
+    .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+    .logo {
+      width: 54px;
+      height: 54px;
+      border-radius: 15px;
+      background: #0052ff;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 35px rgba(0,82,255,.35);
+    }
+    .brand h1 { margin: 0; font-size: 28px; letter-spacing: -.04em; }
+    .brand p { margin: 3px 0 0; color: var(--muted); }
+    .app { display: none; min-height: 100vh; }
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: 280px;
+      background: rgba(15,18,25,.86);
+      border-right: 1px solid var(--line);
+      backdrop-filter: blur(18px);
+      padding: 22px;
+      overflow: auto;
+    }
+    .main { margin-left: 280px; padding: 24px; }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+    .topbar h2 { margin: 0; font-size: 30px; letter-spacing: -.04em; }
+    .muted { color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .stat, .panel {
+      background: rgba(23,26,34,.88);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 20px;
+      box-shadow: 0 14px 45px rgba(0,0,0,.22);
+    }
+    .stat { padding: 16px; }
+    .stat b { display: block; font-size: 26px; margin-top: 6px; }
+    .layout { display: grid; grid-template-columns: 430px 1fr; gap: 18px; align-items: start; }
+    .panel { overflow: hidden; }
+    .panel-head {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .panel-head h3 { margin: 0; font-size: 18px; }
+    .panel-body { padding: 18px; }
+    .user-list { max-height: calc(100vh - 250px); overflow: auto; }
+    .user-item {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      cursor: pointer;
+    }
+    .user-item:hover, .user-item.active { background: #202637; }
+    .user-name { font-weight: 900; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 4px 9px;
+      font-size: 12px;
+      font-weight: 900;
+      background: #293043;
+      color: #dce5f4;
+      white-space: nowrap;
+    }
+    .badge.active { background: rgba(53,201,130,.16); color: var(--green); }
+    .badge.expired { background: rgba(255,92,108,.16); color: var(--red); }
+    .badge.trial { background: rgba(245,183,66,.16); color: var(--yellow); }
+    .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+    .tabs { display: flex; border-bottom: 1px solid var(--line); }
+    .tab {
+      flex: 1;
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+      border-bottom: 2px solid transparent;
+    }
+    .tab.active { color: white; border-bottom-color: var(--blue-2); }
+    .tab-page { display: none; }
+    .tab-page.active { display: block; }
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 0;
+      border-bottom: 1px solid rgba(255,255,255,.06);
+    }
+    .switch-row span { color: var(--muted); font-size: 13px; }
+    .toggle {
+      position: relative;
+      width: 48px;
+      height: 28px;
+      border-radius: 999px;
+      background: #3a4253;
+      flex: 0 0 auto;
+    }
+    .toggle input { display: none; }
+    .knob {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: white;
+      transition: .18s ease;
+    }
+    .toggle input:checked + .knob { left: 24px; }
+    .toggle:has(input:checked) { background: var(--blue); }
+    .group-item {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 14px;
+      align-items: center;
+      padding: 14px 0;
+      border-bottom: 1px solid rgba(255,255,255,.07);
+    }
+    .status { min-height: 20px; color: var(--yellow); margin-top: 12px; }
+    .empty { padding: 30px; text-align: center; color: var(--muted); }
+    @media (max-width: 1050px) {
+      .sidebar { position: static; width: auto; }
+      .main { margin-left: 0; }
+      .grid { grid-template-columns: repeat(2, 1fr); }
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <section id="login" class="login-wrap">
+    <form class="login-card" id="loginForm">
+      <div class="brand">
+        <div class="logo">
+          <svg width="34" height="34" viewBox="0 0 200 200" fill="none" aria-hidden="true">
+            <path d="M65 65H135L85 115H135L65 135L115 85H65L65 65Z" fill="white" stroke="white" stroke-width="4" stroke-linejoin="round"/>
+            <circle cx="100" cy="100" r="70" stroke="white" stroke-width="2" stroke-dasharray="8 8" opacity="0.35"/>
+          </svg>
+        </div>
+        <div>
+          <h1>ZCanh Admin</h1>
+          <p>Quản lý tài khoản, settings và nhóm đã liên kết.</p>
+        </div>
+      </div>
+      <label>Username</label>
+      <input id="username" value="admin123" autocomplete="username" />
+      <label>Password</label>
+      <input id="password" value="admin123" type="password" autocomplete="current-password" />
+      <div class="actions">
+        <button type="submit">Đăng nhập admin</button>
+      </div>
+      <div class="status" id="loginStatus"></div>
+    </form>
+  </section>
+
+  <section id="app" class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">
+          <svg width="32" height="32" viewBox="0 0 200 200" fill="none" aria-hidden="true">
+            <path d="M65 65H135L85 115H135L65 135L115 85H65L65 65Z" fill="white" stroke="white" stroke-width="4" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <h1>ZCanh</h1>
+          <p>Admin Dashboard</p>
+        </div>
+      </div>
+      <button class="secondary" id="refreshBtn" type="button">Làm mới dữ liệu</button>
+      <button class="danger" id="logoutBtn" type="button" style="margin-top:10px">Đăng xuất admin</button>
+      <p class="muted" style="line-height:1.6;margin-top:18px">
+        Dữ liệu nhóm chỉ hiển thị sau khi user liên kết Zalo và app sync nhóm về backend.
+      </p>
+    </aside>
+
+    <main class="main">
+      <div class="topbar">
+        <div>
+          <h2>Quản lý hệ thống</h2>
+          <div class="muted">Phản hồi nhanh - nhận cuốc dễ dàng</div>
+        </div>
+        <span class="badge active">admin123</span>
+      </div>
+
+      <div class="grid" id="stats"></div>
+
+      <div class="layout">
+        <section class="panel">
+          <div class="panel-head">
+            <h3>Tài khoản người dùng</h3>
+            <input id="search" placeholder="Tìm số điện thoại hoặc tên..." style="max-width:210px" />
+          </div>
+          <div class="user-list" id="userList"></div>
+        </section>
+
+        <section class="panel" id="detailPanel">
+          <div class="empty">Chọn một tài khoản để quản lý.</div>
+        </section>
+      </div>
+    </main>
+  </section>
+
+  <script>
+    const state = {
+      token: localStorage.getItem('zcanh_admin_token') || '',
+      users: [],
+      selectedUserId: '',
+      selectedDetail: null,
+    };
+
+    const $ = id => document.getElementById(id);
+    const api = async (path, options = {}) => {
+      const response = await fetch(path, {
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(state.token ? {Authorization: 'Bearer ' + state.token} : {}),
+          ...(options.headers || {}),
+        },
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Có lỗi xảy ra.');
+      return data;
+    };
+
+    function showApp() {
+      $('login').style.display = state.token ? 'none' : 'grid';
+      $('app').style.display = state.token ? 'block' : 'none';
+    }
+
+    function formatDate(value) {
+      if (!value) return '';
+      return new Date(value).toLocaleString('vi-VN');
+    }
+
+    function toDateInput(value) {
+      if (!value) return '';
+      const date = new Date(value);
+      return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+    }
+
+    function statusBadge(status, expiresAt) {
+      const expired = expiresAt && new Date(expiresAt).getTime() < Date.now();
+      const value = expired ? 'expired' : status;
+      const label = value === 'active' ? 'Còn hạn' : value === 'trial' ? 'Dùng thử' : 'Hết hạn';
+      return '<span class="badge ' + value + '">' + label + '</span>';
+    }
+
+    async function loadAll() {
+      const [overview, users] = await Promise.all([
+        api('/admin/api/overview'),
+        api('/admin/api/users'),
+      ]);
+      state.users = users;
+      renderStats(overview);
+      renderUsers();
+      if (state.selectedUserId) await selectUser(state.selectedUserId);
+    }
+
+    function renderStats(data) {
+      const items = [
+        ['Tổng user', data.totalUsers],
+        ['Còn hạn', data.activeUsers],
+        ['Hết hạn', data.expiredUsers],
+        ['Nhóm đã sync', data.linkedGroups],
+        ['Nhóm canh me', data.watchingGroups],
+      ];
+      $('stats').innerHTML = items.map(([label, value]) =>
+        '<div class="stat"><span class="muted">' + label + '</span><b>' + value + '</b></div>'
+      ).join('');
+    }
+
+    function renderUsers() {
+      const q = $('search').value.trim().toLowerCase();
+      const users = state.users.filter(user =>
+        !q || user.phone.includes(q) || user.fullName.toLowerCase().includes(q)
+      );
+      $('userList').innerHTML = users.length ? users.map(user => `
+        <div class="user-item ${user.id === state.selectedUserId ? 'active' : ''}" onclick="selectUser('${user.id}')">
+          <div>
+            <div class="user-name">${escapeHtml(user.fullName)}</div>
+            <div class="muted">${escapeHtml(user.phone)} · ${user.watchingGroups}/${user.totalGroups} nhóm</div>
+          </div>
+          <div>${statusBadge(user.subscriptionStatus, user.subscriptionExpiresAt)}</div>
+        </div>
+      `).join('') : '<div class="empty">Không có tài khoản phù hợp.</div>';
+    }
+
+    async function selectUser(userId) {
+      state.selectedUserId = userId;
+      renderUsers();
+      state.selectedDetail = await api('/admin/api/users/' + userId);
+      renderDetail();
+    }
+
+    function renderDetail() {
+      const detail = state.selectedDetail;
+      if (!detail) return;
+      const user = detail.user;
+      const settings = detail.settings || {};
+      const groups = detail.groups || [];
+      $('detailPanel').innerHTML = `
+        <div class="panel-head">
+          <div>
+            <h3>${escapeHtml(user.fullName)}</h3>
+            <div class="muted">${escapeHtml(user.phone)} · tạo lúc ${formatDate(user.createdAt)}</div>
+          </div>
+          ${statusBadge(user.subscriptionStatus, user.subscriptionExpiresAt)}
+        </div>
+        <div class="tabs">
+          <button class="tab active" data-tab="account" type="button">Tài khoản</button>
+          <button class="tab" data-tab="settings" type="button">Settings</button>
+          <button class="tab" data-tab="groups" type="button">Nhóm Zalo</button>
+        </div>
+        <div class="panel-body">
+          <div class="tab-page active" id="tab-account">
+            <div class="row">
+              <div><label>Họ tên</label><input id="editFullName" value="${attr(user.fullName)}" /></div>
+              <div><label>Trạng thái nâng cấp</label><select id="editStatus">
+                ${['trial','active','expired'].map(s => '<option value="' + s + '"' + (s === user.subscriptionStatus ? ' selected' : '') + '>' + s + '</option>').join('')}
+              </select></div>
+            </div>
+            <label>Hạn sử dụng</label>
+            <input id="editExpiresAt" type="datetime-local" value="${toDateInput(user.subscriptionExpiresAt)}" />
+            <div class="actions">
+              <button type="button" onclick="saveUser()">Lưu tài khoản</button>
+              <button class="secondary" type="button" onclick="addDays(30)">Gia hạn 30 ngày</button>
+            </div>
+          </div>
+          <div class="tab-page" id="tab-settings">
+            <label>Nội dung trả lời</label>
+            <textarea id="replyTemplate">${escapeHtml(settings.replyTemplate || '')}</textarea>
+            <label>Tiếng thông báo cuốc mới</label>
+            <textarea id="rideSpeechTemplate">${escapeHtml(settings.rideSpeechTemplate || '{group}. {message}')}</textarea>
+            <div class="row">
+              <div><label>Từ khóa hiện thông báo, cách nhau bằng dấu phẩy</label><textarea id="includeKeywords">${escapeHtml((settings.includeKeywords || []).join(', '))}</textarea></div>
+              <div><label>Từ khóa ẩn thông báo, cách nhau bằng dấu phẩy</label><textarea id="excludeKeywords">${escapeHtml((settings.excludeKeywords || []).join(', '))}</textarea></div>
+            </div>
+            <div class="row">
+              <div><label>Thời gian hiện thông báo, giây</label><input id="notificationDuration" type="number" value="${settings.notificationDuration ?? 15}" /></div>
+              <div><label>Sau bao lâu tự bỏ qua, giây</label><input id="autoSkipSeconds" type="number" value="${settings.autoSkipSeconds ?? 30}" /></div>
+            </div>
+            <div class="row">
+              <div><label>Tốc độ đọc</label><input id="readSpeed" type="number" step="0.1" value="${settings.readSpeed ?? 1}" /></div>
+              <div><label>Cỡ chữ thông báo</label><input id="notificationFontSize" type="number" value="${settings.notificationFontSize ?? 12}" /></div>
+            </div>
+            ${switchRow('notifyOnRide', 'Push thông báo cuốc', settings.notifyOnRide)}
+            ${switchRow('playRideSound', 'Phát âm báo cuốc mới', settings.playRideSound)}
+            ${switchRow('dedupeNotifications', 'Lọc trùng thông báo', settings.dedupeNotifications)}
+            ${switchRow('filterNotifications', 'Bật lọc thông báo', settings.filterNotifications)}
+            ${switchRow('readRideNotification', 'Đọc thông báo cuốc', settings.readRideNotification)}
+            ${switchRow('tapToQuickReceive', 'Chạm vào tin nhắn để nhận nhanh', settings.tapToQuickReceive)}
+            ${switchRow('swipeToReply', 'Vuốt để trả lời', settings.swipeToReply)}
+            ${switchRow('autoAccept', 'Tự động nhận', settings.autoAccept)}
+            <label>Vị trí nút nhận</label>
+            <select id="buttonPosition">
+              <option ${settings.buttonPosition === 'Bên trái' ? 'selected' : ''}>Bên trái</option>
+              <option ${settings.buttonPosition === 'Bên phải' ? 'selected' : ''}>Bên phải</option>
+            </select>
+            <div class="actions"><button type="button" onclick="saveSettings()">Lưu settings</button></div>
+          </div>
+          <div class="tab-page" id="tab-groups">
+            ${groups.length ? groups.map(group => `
+              <div class="group-item">
+                <div>
+                  <b>${escapeHtml(group.title)}</b>
+                  <div class="muted">${group.memberCount || 0} thành viên · ${group.existsInLatestSync ? 'còn tồn tại' : 'không thấy ở sync mới'} · ${formatDate(group.lastVerifiedAt)}</div>
+                </div>
+                <label class="toggle">
+                  <input type="checkbox" ${group.isWatching ? 'checked' : ''} onchange="toggleGroup('${escapeJs(group.zaloGroupId)}', this.checked)" />
+                  <span class="knob"></span>
+                </label>
+              </div>
+            `).join('') : '<div class="empty">User này chưa có nhóm Zalo đã sync.</div>'}
+          </div>
+          <div class="status" id="detailStatus"></div>
+        </div>
+      `;
+      document.querySelectorAll('.tab').forEach(tab => {
+        tab.addEventListener('click', () => activateTab(tab.dataset.tab));
+      });
+    }
+
+    function activateTab(name) {
+      document.querySelectorAll('.tab').forEach(item => item.classList.toggle('active', item.dataset.tab === name));
+      document.querySelectorAll('.tab-page').forEach(item => item.classList.toggle('active', item.id === 'tab-' + name));
+    }
+
+    function switchRow(id, title, value) {
+      return `<div class="switch-row"><div><b>${title}</b></div><label class="toggle"><input id="${id}" type="checkbox" ${value ? 'checked' : ''}/><span class="knob"></span></label></div>`;
+    }
+
+    function splitKeywords(value) {
+      return value.split(',').map(item => item.trim()).filter(Boolean);
+    }
+
+    async function saveUser() {
+      setDetailStatus('Đang lưu tài khoản...');
+      const expiresAt = $('editExpiresAt').value ? new Date($('editExpiresAt').value).toISOString() : '';
+      state.selectedDetail = await api('/admin/api/users/' + state.selectedUserId, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fullName: $('editFullName').value,
+          subscriptionStatus: $('editStatus').value,
+          subscriptionExpiresAt: expiresAt,
+        }),
+      });
+      setDetailStatus('Đã lưu tài khoản.');
+      await loadAll();
+    }
+
+    function addDays(days) {
+      const date = new Date();
+      date.setDate(date.getDate() + days);
+      $('editExpiresAt').value = toDateInput(date);
+      $('editStatus').value = 'active';
+    }
+
+    async function saveSettings() {
+      setDetailStatus('Đang lưu settings...');
+      const payload = {
+        replyTemplate: $('replyTemplate').value,
+        rideSpeechTemplate: $('rideSpeechTemplate').value,
+        includeKeywords: splitKeywords($('includeKeywords').value),
+        excludeKeywords: splitKeywords($('excludeKeywords').value),
+        notificationDuration: Number($('notificationDuration').value || 15),
+        autoSkipSeconds: Number($('autoSkipSeconds').value || 30),
+        readSpeed: Number($('readSpeed').value || 1),
+        notificationFontSize: Number($('notificationFontSize').value || 12),
+        buttonPosition: $('buttonPosition').value,
+      };
+      ['notifyOnRide','playRideSound','dedupeNotifications','filterNotifications','readRideNotification','tapToQuickReceive','swipeToReply','autoAccept']
+        .forEach(id => payload[id] = $(id).checked);
+      await api('/admin/api/users/' + state.selectedUserId + '/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      setDetailStatus('Đã lưu settings.');
+      await selectUser(state.selectedUserId);
+      activateTab('settings');
+    }
+
+    async function toggleGroup(zaloGroupId, isWatching) {
+      setDetailStatus('Đang cập nhật nhóm...');
+      await api('/admin/api/users/' + state.selectedUserId + '/groups/' + encodeURIComponent(zaloGroupId), {
+        method: 'PATCH',
+        body: JSON.stringify({isWatching}),
+      });
+      setDetailStatus('Đã cập nhật nhóm.');
+      await loadAll();
+      activateTab('groups');
+    }
+
+    function setDetailStatus(text) {
+      const el = $('detailStatus');
+      if (el) el.textContent = text;
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    }
+
+    function attr(value) { return escapeHtml(value); }
+    function escapeJs(value) { return String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+
+    $('loginForm').addEventListener('submit', async event => {
+      event.preventDefault();
+      $('loginStatus').textContent = 'Đang đăng nhập...';
+      try {
+        const result = await api('/admin/api/login', {
+          method: 'POST',
+          body: JSON.stringify({username: $('username').value, password: $('password').value}),
+        });
+        state.token = result.accessToken;
+        localStorage.setItem('zcanh_admin_token', state.token);
+        showApp();
+        await loadAll();
+      } catch (error) {
+        $('loginStatus').textContent = error.message;
+      }
+    });
+
+    $('logoutBtn').addEventListener('click', () => {
+      state.token = '';
+      localStorage.removeItem('zcanh_admin_token');
+      showApp();
+    });
+    $('refreshBtn').addEventListener('click', () => loadAll().catch(error => alert(error.message)));
+    $('search').addEventListener('input', renderUsers);
+
+    showApp();
+    if (state.token) {
+      loadAll().catch(error => {
+        state.token = '';
+        localStorage.removeItem('zcanh_admin_token');
+        showApp();
+        $('loginStatus').textContent = error.message;
+      });
+    }
+  </script>
+</body>
+</html>
