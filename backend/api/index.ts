@@ -2,9 +2,12 @@ import {ValidationPipe} from '@nestjs/common';
 import {NestFactory} from '@nestjs/core';
 import {ExpressAdapter} from '@nestjs/platform-express';
 import express, {Express, Request, Response} from 'express';
+import {existsSync, readFileSync} from 'fs';
+import {join} from 'path';
 import {AppModule} from '../src/app.module';
 
 let cachedServer: Express | null = null;
+let cachedAdminHtml: string | null = null;
 
 function envStatus() {
   return {
@@ -45,13 +48,44 @@ async function createServer() {
   return expressServer;
 }
 
+function getPathname(req: Request) {
+  const host = req.headers.host || 'localhost';
+  return new URL(req.url || '/', `https://${host}`).pathname;
+}
+
+function readAdminHtml() {
+  if (cachedAdminHtml) {
+    return cachedAdminHtml;
+  }
+
+  const candidates = [
+    join(process.cwd(), 'src/admin/admin-dashboard.html'),
+    join(process.cwd(), 'backend/src/admin/admin-dashboard.html'),
+    join(__dirname, '../src/admin/admin-dashboard.html'),
+    join(__dirname, '../../src/admin/admin-dashboard.html'),
+  ];
+  const filePath = candidates.find(candidate => existsSync(candidate));
+  cachedAdminHtml = filePath
+    ? readFileSync(filePath, 'utf8')
+    : '<!doctype html><html lang="vi"><body><h1>ZCanh Admin</h1><p>Dashboard file not found.</p></body></html>';
+  return cachedAdminHtml;
+}
+
 export default async function handler(req: Request, res: Response) {
-  if (req.url === '/health' || req.url === '/api/health') {
+  const pathname = getPathname(req);
+
+  if (pathname === '/health' || pathname === '/api/health') {
     return res.status(200).json({
       ok: true,
       service: 'zcanh-backend',
       env: envStatus(),
     });
+  }
+
+  if ((pathname === '/admin' || pathname === '/admin/') && req.method === 'GET') {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
+    return res.status(200).send(readAdminHtml());
   }
 
   try {

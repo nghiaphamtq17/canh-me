@@ -107,7 +107,7 @@ const {CanhMeNotifications} = NativeModules as {
   CanhMeNotifications?: NotificationBridge;
 };
 
-const API_BASE_URL = 'http://localhost:4000';
+const API_BASE_URL = 'https://canh-me.vercel.app';
 const SPLASH_MIN_DURATION_MS = 1800;
 const APP_TAGLINE = 'Phản hồi nhanh - nhận cuốc dễ dàng';
 const QR_EXPIRES_IN_SECONDS = 120;
