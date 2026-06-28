@@ -8,6 +8,7 @@ import {InjectModel} from '@nestjs/mongoose';
 import {createHmac, timingSafeEqual} from 'crypto';
 import {Model, Types} from 'mongoose';
 import {UserSettings} from '../settings/user-settings.schema';
+import {SubscriptionLogsService} from '../subscription-logs/subscription-logs.service';
 import {User} from '../users/user.schema';
 import {ZaloGroup} from '../zalo-groups/zalo-group.schema';
 
@@ -49,6 +50,7 @@ export class AdminService {
     @InjectModel(UserSettings.name)
     private readonly settingsModel: Model<UserSettings>,
     @InjectModel(ZaloGroup.name) private readonly groupModel: Model<ZaloGroup>,
+    private readonly subscriptionLogs: SubscriptionLogsService,
     private readonly config: ConfigService,
   ) {}
 
@@ -133,7 +135,7 @@ export class AdminService {
     const ownerId = this.toObjectId(userId);
     const user = await this.userModel.findById(ownerId).lean().exec();
     if (!user) throw new NotFoundException('Không tìm thấy tài khoản.');
-    const [settings, groups] = await Promise.all([
+    const [settings, groups, subscriptionLogs] = await Promise.all([
       this.settingsModel
         .findOneAndUpdate(
           {userId: ownerId},
@@ -147,6 +149,7 @@ export class AdminService {
         .sort({existsInLatestSync: -1, title: 1})
         .lean()
         .exec(),
+      this.subscriptionLogs.listByUser(ownerId),
     ]);
 
     return {
@@ -170,10 +173,23 @@ export class AdminService {
         existsInLatestSync: group.existsInLatestSync,
         lastVerifiedAt: group.lastVerifiedAt,
       })),
+      subscriptionLogs: subscriptionLogs.map(log => ({
+        id: String(log._id),
+        action: log.action,
+        actor: log.actor,
+        actorName: log.actorName,
+        note: log.note,
+        before: log.before,
+        after: log.after,
+        createdAt: (log as {createdAt?: Date}).createdAt,
+      })),
     };
   }
 
   async updateUser(userId: string, input: AdminUserUpdate) {
+    const ownerId = this.toObjectId(userId);
+    const before = await this.userModel.findById(ownerId).lean().exec();
+    if (!before) throw new NotFoundException('Không tìm thấy tài khoản.');
     const update: Record<string, unknown> = {};
     if (typeof input.fullName === 'string') update.fullName = input.fullName.trim();
     if (input.subscriptionStatus) {
@@ -183,10 +199,31 @@ export class AdminService {
       update.subscriptionExpiresAt = new Date(input.subscriptionExpiresAt);
     }
     const user = await this.userModel
-      .findByIdAndUpdate(this.toObjectId(userId), {$set: update}, {new: true})
+      .findByIdAndUpdate(ownerId, {$set: update}, {new: true})
       .lean()
       .exec();
     if (!user) throw new NotFoundException('Không tìm thấy tài khoản.');
+    const changedSubscription =
+      before.subscriptionStatus !== user.subscriptionStatus
+      || new Date(before.subscriptionExpiresAt).getTime()
+        !== new Date(user.subscriptionExpiresAt).getTime();
+    if (changedSubscription) {
+      await this.subscriptionLogs.create({
+        userId: ownerId,
+        action: 'admin_updated',
+        actor: 'admin',
+        actorName: this.config.get<string>('ADMIN_USERNAME', 'admin123'),
+        note: 'Admin cập nhật trạng thái gói hoặc hạn sử dụng.',
+        before: {
+          subscriptionStatus: before.subscriptionStatus,
+          subscriptionExpiresAt: before.subscriptionExpiresAt,
+        },
+        after: {
+          subscriptionStatus: user.subscriptionStatus,
+          subscriptionExpiresAt: user.subscriptionExpiresAt,
+        },
+      });
+    }
     return this.getUserDetail(String(user._id));
   }
 

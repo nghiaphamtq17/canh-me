@@ -2,6 +2,8 @@ import {Injectable, UnauthorizedException} from '@nestjs/common';
 import {ConfigService} from '@nestjs/config';
 import {JwtService} from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
+import {SettingsService} from '../settings/settings.service';
+import {SubscriptionLogsService} from '../subscription-logs/subscription-logs.service';
 import {UsersService} from '../users/users.service';
 import {LoginDto} from './dto/login.dto';
 import {RegisterDto} from './dto/register.dto';
@@ -10,6 +12,8 @@ import {RegisterDto} from './dto/register.dto';
 export class AuthService {
   constructor(
     private readonly usersService: UsersService,
+    private readonly settingsService: SettingsService,
+    private readonly subscriptionLogs: SubscriptionLogsService,
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
   ) {}
@@ -24,6 +28,20 @@ export class AuthService {
       passwordHash,
       subscriptionExpiresAt: trialExpiresAt,
     });
+    await Promise.all([
+      this.settingsService.getOrCreateByObjectId(user._id),
+      this.subscriptionLogs.create({
+        userId: user._id,
+        action: 'registered_trial',
+        actor: 'system',
+        actorName: 'system',
+        note: 'Tạo tài khoản mới với gói dùng thử 7 ngày.',
+        after: {
+          subscriptionStatus: user.subscriptionStatus,
+          subscriptionExpiresAt: user.subscriptionExpiresAt,
+        },
+      }),
+    ]);
     return this.buildAuthResponse(user);
   }
 
@@ -36,8 +54,26 @@ export class AuthService {
   }
 
   async renew(userId: string) {
+    const before = await this.usersService.findById(userId);
     const user = await this.usersService.renewSubscription(userId, 30);
     if (!user) throw new UnauthorizedException('Không tìm thấy tài khoản.');
+    await this.subscriptionLogs.create({
+      userId: user._id,
+      action: 'renewed',
+      actor: 'user',
+      actorName: user.phone,
+      note: 'Người dùng gia hạn thêm 30 ngày.',
+      before: before
+        ? {
+            subscriptionStatus: before.subscriptionStatus,
+            subscriptionExpiresAt: before.subscriptionExpiresAt,
+          }
+        : null,
+      after: {
+        subscriptionStatus: user.subscriptionStatus,
+        subscriptionExpiresAt: user.subscriptionExpiresAt,
+      },
+    });
     return this.buildAuthResponse(user);
   }
 

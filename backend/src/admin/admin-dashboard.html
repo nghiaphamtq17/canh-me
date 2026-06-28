@@ -198,6 +198,25 @@
       padding: 14px 0;
       border-bottom: 1px solid rgba(255,255,255,.07);
     }
+    .log-item {
+      padding: 14px 0;
+      border-bottom: 1px solid rgba(255,255,255,.07);
+    }
+    .log-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-weight: 900;
+    }
+    .log-change {
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255,255,255,.045);
+      color: var(--muted);
+      line-height: 1.55;
+    }
     .status { min-height: 20px; color: var(--yellow); margin-top: 12px; }
     .empty { padding: 30px; text-align: center; color: var(--muted); }
     @media (max-width: 1050px) {
@@ -394,6 +413,7 @@
           <button class="tab active" data-tab="account" type="button">Tài khoản</button>
           <button class="tab" data-tab="settings" type="button">Settings</button>
           <button class="tab" data-tab="groups" type="button">Nhóm Zalo</button>
+          <button class="tab" data-tab="logs" type="button">Lịch sử gói</button>
         </div>
         <div class="panel-body">
           <div class="tab-page active" id="tab-account">
@@ -456,6 +476,21 @@
               </div>
             `).join('') : '<div class="empty">User này chưa có nhóm Zalo đã sync.</div>'}
           </div>
+          <div class="tab-page" id="tab-logs">
+            ${(detail.subscriptionLogs || []).length ? detail.subscriptionLogs.map(log => `
+              <div class="log-item">
+                <div class="log-title">
+                  <span>${subscriptionActionLabel(log.action)}</span>
+                  <span class="muted">${formatDate(log.createdAt)}</span>
+                </div>
+                <div class="muted">${escapeHtml(log.actorName || log.actor || '')}${log.note ? ' · ' + escapeHtml(log.note) : ''}</div>
+                <div class="log-change">
+                  Trước: ${subscriptionSnapshot(log.before)}<br />
+                  Sau: ${subscriptionSnapshot(log.after)}
+                </div>
+              </div>
+            `).join('') : '<div class="empty">Chưa có lịch sử thay đổi gói.</div>'}
+          </div>
           <div class="status" id="detailStatus"></div>
         </div>
       `;
@@ -475,6 +510,19 @@
 
     function splitKeywords(value) {
       return value.split(',').map(item => item.trim()).filter(Boolean);
+    }
+
+    function subscriptionActionLabel(action) {
+      return {
+        registered_trial: 'Tạo gói dùng thử',
+        renewed: 'Gia hạn bởi người dùng',
+        admin_updated: 'Admin cập nhật gói',
+      }[action] || action || 'Thay đổi gói';
+    }
+
+    function subscriptionSnapshot(snapshot) {
+      if (!snapshot) return '—';
+      return `${escapeHtml(snapshot.subscriptionStatus || '—')} · hết hạn ${formatDate(snapshot.subscriptionExpiresAt)}`;
     }
 
     async function saveUser() {

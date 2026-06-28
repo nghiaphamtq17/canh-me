@@ -3,60 +3,80 @@ import {HydratedDocument, Types} from 'mongoose';
 
 export type UserSettingsDocument = HydratedDocument<UserSettings>;
 
+export const DEFAULT_USER_SETTINGS = {
+  replyTemplate: 'Em nhận cuốc ạ',
+  rideSpeechTemplate: '{group}. {message}',
+  includeKeywords: ['cuốc', 'đón', 'trả', 'đi', 'km'],
+  excludeKeywords: ['hủy', 'huỷ', 'đã nhận', 'full', 'xong'],
+  notifyOnRide: true,
+  playRideSound: true,
+  dedupeNotifications: true,
+  filterNotifications: true,
+  readRideNotification: true,
+  notificationDuration: 15,
+  autoSkipSeconds: 30,
+  readSpeed: 1,
+  notificationFontSize: 12,
+  tapToQuickReceive: false,
+  swipeToReply: false,
+  buttonPosition: 'Bên trái',
+  autoAccept: false,
+} as const;
+
 @Schema({timestamps: true})
 export class UserSettings {
   @Prop({required: true, unique: true, type: Types.ObjectId, ref: 'User'})
   userId!: Types.ObjectId;
 
-  @Prop({default: 'Em nhận cuốc ạ'})
+  @Prop({default: DEFAULT_USER_SETTINGS.replyTemplate})
   replyTemplate!: string;
 
-  @Prop({default: '{group}. {message}'})
+  @Prop({default: DEFAULT_USER_SETTINGS.rideSpeechTemplate})
   rideSpeechTemplate!: string;
 
-  @Prop({type: [String], default: ['cuốc', 'đón', 'trả', 'đi', 'km']})
+  @Prop({type: [String], default: DEFAULT_USER_SETTINGS.includeKeywords})
   includeKeywords!: string[];
 
-  @Prop({type: [String], default: ['hủy', 'huỷ', 'đã nhận', 'full', 'xong']})
+  @Prop({type: [String], default: DEFAULT_USER_SETTINGS.excludeKeywords})
   excludeKeywords!: string[];
 
-  @Prop({default: true})
+  @Prop({default: DEFAULT_USER_SETTINGS.notifyOnRide})
   notifyOnRide!: boolean;
 
-  @Prop({default: true})
+  @Prop({default: DEFAULT_USER_SETTINGS.playRideSound})
   playRideSound!: boolean;
 
-  @Prop({default: true})
+  @Prop({default: DEFAULT_USER_SETTINGS.dedupeNotifications})
   dedupeNotifications!: boolean;
 
-  @Prop({default: true})
+  @Prop({default: DEFAULT_USER_SETTINGS.filterNotifications})
   filterNotifications!: boolean;
 
-  @Prop({default: true})
+  @Prop({default: DEFAULT_USER_SETTINGS.readRideNotification})
   readRideNotification!: boolean;
 
-  @Prop({default: 15})
+  @Prop({default: DEFAULT_USER_SETTINGS.notificationDuration})
   notificationDuration!: number;
 
-  @Prop({default: 30})
+  @Prop({default: DEFAULT_USER_SETTINGS.autoSkipSeconds})
   autoSkipSeconds!: number;
 
-  @Prop({default: 1})
+  @Prop({default: DEFAULT_USER_SETTINGS.readSpeed})
   readSpeed!: number;
 
-  @Prop({default: 12})
+  @Prop({default: DEFAULT_USER_SETTINGS.notificationFontSize})
   notificationFontSize!: number;
 
-  @Prop({default: false})
+  @Prop({default: DEFAULT_USER_SETTINGS.tapToQuickReceive})
   tapToQuickReceive!: boolean;
 
-  @Prop({default: false})
+  @Prop({default: DEFAULT_USER_SETTINGS.swipeToReply})
   swipeToReply!: boolean;
 
-  @Prop({default: 'Bên trái'})
+  @Prop({default: DEFAULT_USER_SETTINGS.buttonPosition})
   buttonPosition!: string;
 
-  @Prop({default: false})
+  @Prop({default: DEFAULT_USER_SETTINGS.autoAccept})
   autoAccept!: boolean;
 }
 
