@@ -1,0 +1,53 @@
+[
+  {
+    "_id": {
+      "$oid": "667fa0010000000000000101"
+    },
+    "userId": {
+      "$oid": "667fa0010000000000000001"
+    },
+    "replyTemplate": "Em nhận cuốc ạ",
+    "rideSpeechTemplate": "{group}. {message}",
+    "includeKeywords": [
+      "cuốc",
+      "đón",
+      "trả",
+      "đi",
+      "km",
+      "sân bay",
+      "bến xe",
+      "250k",
+      "300k",
+      "kcn",
+      "bệnh viện",
+      "bv"
+    ],
+    "excludeKeywords": [
+      "hủy",
+      "huỷ",
+      "đã nhận",
+      "full",
+      "xong"
+    ],
+    "notifyOnRide": true,
+    "playRideSound": true,
+    "dedupeNotifications": true,
+    "filterNotifications": true,
+    "readRideNotification": true,
+    "notificationDuration": 15,
+    "autoSkipSeconds": 30,
+    "readSpeed": 1,
+    "notificationFontSize": 12,
+    "tapToQuickReceive": false,
+    "swipeToReply": false,
+    "buttonPosition": "Bên trái",
+    "autoAccept": false,
+    "createdAt": {
+      "$date": "2026-06-28T00:00:00.000Z"
+    },
+    "updatedAt": {
+      "$date": "2026-06-28T00:00:00.000Z"
+    },
+    "__v": 0
+  }
+]

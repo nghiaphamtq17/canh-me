@@ -12,9 +12,18 @@ import {AdminModule} from './admin/admin.module';
     ConfigModule.forRoot({isGlobal: true}),
     MongooseModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        uri: config.get<string>('MONGODB_URI'),
-      }),
+      useFactory: (config: ConfigService) => {
+        const uri = config.get<string>('MONGODB_URI');
+        if (!uri) {
+          throw new Error('Missing required env MONGODB_URI');
+        }
+        return {
+          uri,
+          serverSelectionTimeoutMS: 8000,
+          connectTimeoutMS: 8000,
+          maxPoolSize: 5,
+        };
+      },
     }),
     UsersModule,
     AuthModule,

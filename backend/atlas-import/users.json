@@ -1,0 +1,21 @@
+[
+  {
+    "_id": {
+      "$oid": "667fa0010000000000000001"
+    },
+    "phone": "0824144695",
+    "fullName": "Người dùng 0824144695",
+    "passwordHash": "$2a$12$6/YddB/y0L7b2AF96yfWYu06ua6bP.Hrboh1LTQajQ4bcgiNQDHMe",
+    "subscriptionStatus": "active",
+    "subscriptionExpiresAt": {
+      "$date": "2026-07-28T00:00:00.000Z"
+    },
+    "createdAt": {
+      "$date": "2026-06-28T00:00:00.000Z"
+    },
+    "updatedAt": {
+      "$date": "2026-06-28T00:00:00.000Z"
+    },
+    "__v": 0
+  }
+]

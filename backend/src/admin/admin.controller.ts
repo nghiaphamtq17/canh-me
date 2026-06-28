@@ -9,7 +9,7 @@ import {
   Req,
 } from '@nestjs/common';
 import {Request} from 'express';
-import {readFileSync} from 'fs';
+import {existsSync, readFileSync} from 'fs';
 import {join} from 'path';
 import {AdminService} from './admin.service';
 
@@ -83,7 +83,17 @@ export class AdminController {
   }
 }
 
-const ADMIN_HTML = readFileSync(
-  join(process.cwd(), 'src/admin/admin-dashboard.html'),
-  'utf8',
-);
+function readAdminHtml() {
+  const candidates = [
+    join(process.cwd(), 'src/admin/admin-dashboard.html'),
+    join(process.cwd(), 'backend/src/admin/admin-dashboard.html'),
+    join(__dirname, 'admin-dashboard.html'),
+  ];
+  const filePath = candidates.find(candidate => existsSync(candidate));
+  if (!filePath) {
+    return '<!doctype html><html><body><h1>ZCanh Admin</h1><p>Dashboard file not found.</p></body></html>';
+  }
+  return readFileSync(filePath, 'utf8');
+}
+
+const ADMIN_HTML = readAdminHtml();
