@@ -1,6 +1,7 @@
 import {ValidationPipe} from '@nestjs/common';
 import {NestFactory} from '@nestjs/core';
 import {ExpressAdapter} from '@nestjs/platform-express';
+import {createHmac} from 'crypto';
 import express, {Express, Request, Response} from 'express';
 import {existsSync, readFileSync} from 'fs';
 import {join} from 'path';
@@ -71,6 +72,53 @@ function readAdminHtml() {
   return cachedAdminHtml;
 }
 
+async function readJsonBody<T extends Record<string, unknown>>(req: Request) {
+  if (req.body && typeof req.body === 'object') {
+    return req.body as T;
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) {
+    return {} as T;
+  }
+  return JSON.parse(raw) as T;
+}
+
+function adminSecret() {
+  return process.env.ADMIN_SECRET || process.env.JWT_SECRET || 'canh-me-admin-secret';
+}
+
+function signAdminToken(username: string) {
+  const payload = Buffer.from(
+    JSON.stringify({username, iat: Date.now()}),
+  ).toString('base64url');
+  const signature = createHmac('sha256', adminSecret())
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+async function handleAdminLogin(req: Request, res: Response) {
+  const input = await readJsonBody<{username?: string; password?: string}>(req);
+  const username = process.env.ADMIN_USERNAME || 'admin123';
+  const password = process.env.ADMIN_PASSWORD || 'admin123';
+
+  if (input.username !== username || input.password !== password) {
+    return res
+      .status(401)
+      .json({statusCode: 401, message: 'Sai tài khoản admin hoặc mật khẩu.'});
+  }
+
+  return res.status(201).json({
+    accessToken: signAdminToken(username),
+    username,
+  });
+}
+
 export default async function handler(req: Request, res: Response) {
   const pathname = getPathname(req);
 
@@ -86,6 +134,15 @@ export default async function handler(req: Request, res: Response) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300');
     return res.status(200).send(readAdminHtml());
+  }
+
+  if (pathname === '/admin/api/login' && req.method === 'POST') {
+    try {
+      return await handleAdminLogin(req, res);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return res.status(400).json({ok: false, error: message});
+    }
   }
 
   try {

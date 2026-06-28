@@ -19,8 +19,10 @@ import {AdminModule} from './admin/admin.module';
         }
         return {
           uri,
+          lazyConnection: true,
           serverSelectionTimeoutMS: 8000,
           connectTimeoutMS: 8000,
+          bufferCommands: false,
           maxPoolSize: 5,
         };
       },
