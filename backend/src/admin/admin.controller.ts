@@ -46,6 +46,21 @@ export class AdminController {
     return this.adminService.getUserDetail(userId);
   }
 
+  @Get('api/default-settings')
+  defaultSettings(@Req() request: Request) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.getDefaultSettings();
+  }
+
+  @Patch('api/default-settings')
+  updateDefaultSettings(
+    @Req() request: Request,
+    @Body() body: Record<string, unknown>,
+  ) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.updateDefaultSettings(body);
+  }
+
   @Patch('api/users/:userId')
   updateUser(
     @Req() request: Request,

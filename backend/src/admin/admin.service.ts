@@ -7,6 +7,7 @@ import {ConfigService} from '@nestjs/config';
 import {InjectModel} from '@nestjs/mongoose';
 import {createHmac, timingSafeEqual} from 'crypto';
 import {Model, Types} from 'mongoose';
+import {SettingsService} from '../settings/settings.service';
 import {UserSettings} from '../settings/user-settings.schema';
 import {SubscriptionLogsService} from '../subscription-logs/subscription-logs.service';
 import {User} from '../users/user.schema';
@@ -50,6 +51,7 @@ export class AdminService {
     @InjectModel(UserSettings.name)
     private readonly settingsModel: Model<UserSettings>,
     @InjectModel(ZaloGroup.name) private readonly groupModel: Model<ZaloGroup>,
+    private readonly settingsService: SettingsService,
     private readonly subscriptionLogs: SubscriptionLogsService,
     private readonly config: ConfigService,
   ) {}
@@ -238,6 +240,14 @@ export class AdminService {
       .lean()
       .exec();
     return settings;
+  }
+
+  getDefaultSettings() {
+    return this.settingsService.getDefaultSettings();
+  }
+
+  updateDefaultSettings(input: AdminSettingsUpdate) {
+    return this.settingsService.updateDefaultSettings(input);
   }
 
   async updateGroup(userId: string, zaloGroupId: string, input: {isWatching?: boolean}) {

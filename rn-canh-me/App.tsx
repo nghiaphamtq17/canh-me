@@ -81,6 +81,13 @@ type StoredSettings = {
   autoAccept: boolean;
 };
 
+type BackendSettings = Partial<
+  Omit<StoredSettings, 'includeKeywords' | 'excludeKeywords'>
+> & {
+  includeKeywords?: string[] | string;
+  excludeKeywords?: string[] | string;
+};
+
 type NotificationBridge = {
   requestPermission: () => Promise<boolean>;
   show: (
@@ -273,6 +280,7 @@ function App() {
   );
   const messagesRef = useRef<ZaloMessage[]>([]);
   const replyTemplateRef = useRef(replyTemplate);
+  const syncedSettingsTokenRef = useRef<string | null>(null);
   const canUseApp = Boolean(
     authSession && !isSubscriptionExpired(authSession.user),
   );
@@ -402,6 +410,17 @@ function App() {
   useEffect(() => {
     if (!storageLoaded || !authSession) return;
     saveJson(STORAGE_KEYS.auth, authSession).catch(() => {});
+  }, [authSession, storageLoaded]);
+
+  useEffect(() => {
+    if (!storageLoaded || !authSession) return;
+    if (syncedSettingsTokenRef.current === authSession.accessToken) return;
+    syncedSettingsTokenRef.current = authSession.accessToken;
+    syncSettingsFromBackend(authSession.accessToken).catch(error => {
+      setAuthStatus(String(error instanceof Error ? error.message : error));
+    });
+    // Settings sync should run once per auth token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authSession, storageLoaded]);
 
   useEffect(() => {
@@ -793,6 +812,55 @@ function App() {
       next.add(message.id);
       return next;
     });
+  }
+
+  function normalizeKeywords(value: string[] | string | undefined, fallback: string) {
+    if (Array.isArray(value)) return value.join(', ');
+    if (typeof value === 'string') return value;
+    return fallback;
+  }
+
+  function applyBackendSettings(settings: BackendSettings) {
+    setReplyTemplate(settings.replyTemplate ?? replyTemplate);
+    setRideSpeechTemplate(settings.rideSpeechTemplate ?? rideSpeechTemplate);
+    setIncludeKeywords(
+      normalizeKeywords(settings.includeKeywords, includeKeywords),
+    );
+    setExcludeKeywords(
+      normalizeKeywords(settings.excludeKeywords, excludeKeywords),
+    );
+    setNotifyOnRide(settings.notifyOnRide ?? notifyOnRide);
+    setPlayRideSound(settings.playRideSound ?? playRideSound);
+    setDedupeNotifications(
+      settings.dedupeNotifications ?? dedupeNotifications,
+    );
+    setFilterNotifications(settings.filterNotifications ?? filterNotifications);
+    setReadRideNotification(
+      settings.readRideNotification ?? readRideNotification,
+    );
+    setNotificationDuration(
+      settings.notificationDuration ?? notificationDuration,
+    );
+    setAutoSkipSeconds(settings.autoSkipSeconds ?? autoSkipSeconds);
+    setReadSpeed(settings.readSpeed ?? readSpeed);
+    setNotificationFontSize(
+      settings.notificationFontSize ?? notificationFontSize,
+    );
+    setTapToQuickReceive(settings.tapToQuickReceive ?? tapToQuickReceive);
+    setSwipeToReply(settings.swipeToReply ?? swipeToReply);
+    setButtonPosition(settings.buttonPosition ?? buttonPosition);
+    setAutoAccept(settings.autoAccept ?? autoAccept);
+  }
+
+  async function syncSettingsFromBackend(accessToken: string) {
+    const response = await fetch(`${API_BASE_URL}/settings`, {
+      headers: {Authorization: `Bearer ${accessToken}`},
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.message || 'Không tải được settings từ backend.');
+    }
+    applyBackendSettings(data as BackendSettings);
   }
 
   async function submitAuth() {

@@ -29,7 +29,7 @@ export class AuthService {
       subscriptionExpiresAt: trialExpiresAt,
     });
     await Promise.all([
-      this.settingsService.getOrCreateByObjectId(user._id),
+      this.settingsService.createForNewUser(user._id),
       this.subscriptionLogs.create({
         userId: user._id,
         action: 'registered_trial',

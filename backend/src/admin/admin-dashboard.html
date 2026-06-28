@@ -267,6 +267,7 @@
         </div>
       </div>
       <button class="secondary" id="refreshBtn" type="button">Làm mới dữ liệu</button>
+      <button class="secondary" id="defaultSettingsBtn" type="button" style="margin-top:10px">Settings mặc định</button>
       <button class="danger" id="logoutBtn" type="button" style="margin-top:10px">Đăng xuất admin</button>
       <p class="muted" style="line-height:1.6;margin-top:18px">
         Dữ liệu nhóm chỉ hiển thị sau khi user liên kết Zalo và app sync nhóm về backend.
@@ -306,6 +307,7 @@
       users: [],
       selectedUserId: '',
       selectedDetail: null,
+      defaultSettings: null,
     };
 
     const $ = id => document.getElementById(id);
@@ -349,11 +351,13 @@
     }
 
     async function loadAll() {
-      const [overview, users] = await Promise.all([
+      const [overview, users, defaultSettings] = await Promise.all([
         api('/admin/api/overview'),
         api('/admin/api/users'),
+        api('/admin/api/default-settings'),
       ]);
       state.users = users;
+      state.defaultSettings = defaultSettings;
       renderStats(overview);
       renderUsers();
       if (state.selectedUserId) await selectUser(state.selectedUserId);
@@ -395,6 +399,32 @@
       renderDetail();
     }
 
+    async function showDefaultSettings() {
+      state.selectedUserId = '';
+      state.selectedDetail = null;
+      renderUsers();
+      state.defaultSettings = await api('/admin/api/default-settings');
+      renderDefaultSettings();
+    }
+
+    function renderDefaultSettings() {
+      const settings = state.defaultSettings || {};
+      $('detailPanel').innerHTML = `
+        <div class="panel-head">
+          <div>
+            <h3>Settings mặc định</h3>
+            <div class="muted">User mới đăng ký sẽ được copy bản cấu hình này.</div>
+          </div>
+          <span class="badge active">GLOBAL</span>
+        </div>
+        <div class="panel-body">
+          ${renderSettingsForm(settings)}
+          <div class="actions"><button type="button" onclick="saveDefaultSettings()">Lưu settings mặc định</button></div>
+          <div class="status" id="detailStatus"></div>
+        </div>
+      `;
+    }
+
     function renderDetail() {
       const detail = state.selectedDetail;
       if (!detail) return;
@@ -431,35 +461,7 @@
             </div>
           </div>
           <div class="tab-page" id="tab-settings">
-            <label>Nội dung trả lời</label>
-            <textarea id="replyTemplate">${escapeHtml(settings.replyTemplate || '')}</textarea>
-            <label>Tiếng thông báo cuốc mới</label>
-            <textarea id="rideSpeechTemplate">${escapeHtml(settings.rideSpeechTemplate || '{group}. {message}')}</textarea>
-            <div class="row">
-              <div><label>Từ khóa hiện thông báo, cách nhau bằng dấu phẩy</label><textarea id="includeKeywords">${escapeHtml((settings.includeKeywords || []).join(', '))}</textarea></div>
-              <div><label>Từ khóa ẩn thông báo, cách nhau bằng dấu phẩy</label><textarea id="excludeKeywords">${escapeHtml((settings.excludeKeywords || []).join(', '))}</textarea></div>
-            </div>
-            <div class="row">
-              <div><label>Thời gian hiện thông báo, giây</label><input id="notificationDuration" type="number" value="${settings.notificationDuration ?? 15}" /></div>
-              <div><label>Sau bao lâu tự bỏ qua, giây</label><input id="autoSkipSeconds" type="number" value="${settings.autoSkipSeconds ?? 30}" /></div>
-            </div>
-            <div class="row">
-              <div><label>Tốc độ đọc</label><input id="readSpeed" type="number" step="0.1" value="${settings.readSpeed ?? 1}" /></div>
-              <div><label>Cỡ chữ thông báo</label><input id="notificationFontSize" type="number" value="${settings.notificationFontSize ?? 12}" /></div>
-            </div>
-            ${switchRow('notifyOnRide', 'Push thông báo cuốc', settings.notifyOnRide)}
-            ${switchRow('playRideSound', 'Phát âm báo cuốc mới', settings.playRideSound)}
-            ${switchRow('dedupeNotifications', 'Lọc trùng thông báo', settings.dedupeNotifications)}
-            ${switchRow('filterNotifications', 'Bật lọc thông báo', settings.filterNotifications)}
-            ${switchRow('readRideNotification', 'Đọc thông báo cuốc', settings.readRideNotification)}
-            ${switchRow('tapToQuickReceive', 'Chạm vào tin nhắn để nhận nhanh', settings.tapToQuickReceive)}
-            ${switchRow('swipeToReply', 'Vuốt để trả lời', settings.swipeToReply)}
-            ${switchRow('autoAccept', 'Tự động nhận', settings.autoAccept)}
-            <label>Vị trí nút nhận</label>
-            <select id="buttonPosition">
-              <option ${settings.buttonPosition === 'Bên trái' ? 'selected' : ''}>Bên trái</option>
-              <option ${settings.buttonPosition === 'Bên phải' ? 'selected' : ''}>Bên phải</option>
-            </select>
+            ${renderSettingsForm(settings)}
             <div class="actions"><button type="button" onclick="saveSettings()">Lưu settings</button></div>
           </div>
           <div class="tab-page" id="tab-groups">
@@ -508,6 +510,40 @@
       return `<div class="switch-row"><div><b>${title}</b></div><label class="toggle"><input id="${id}" type="checkbox" ${value ? 'checked' : ''}/><span class="knob"></span></label></div>`;
     }
 
+    function renderSettingsForm(settings) {
+      return `
+        <label>Nội dung trả lời</label>
+        <textarea id="replyTemplate">${escapeHtml(settings.replyTemplate || '')}</textarea>
+        <label>Tiếng thông báo cuốc mới</label>
+        <textarea id="rideSpeechTemplate">${escapeHtml(settings.rideSpeechTemplate || '{group}. {message}')}</textarea>
+        <div class="row">
+          <div><label>Từ khóa hiện thông báo, cách nhau bằng dấu phẩy</label><textarea id="includeKeywords">${escapeHtml((settings.includeKeywords || []).join(', '))}</textarea></div>
+          <div><label>Từ khóa ẩn thông báo, cách nhau bằng dấu phẩy</label><textarea id="excludeKeywords">${escapeHtml((settings.excludeKeywords || []).join(', '))}</textarea></div>
+        </div>
+        <div class="row">
+          <div><label>Thời gian hiện thông báo, giây</label><input id="notificationDuration" type="number" value="${settings.notificationDuration ?? 15}" /></div>
+          <div><label>Sau bao lâu tự bỏ qua, giây</label><input id="autoSkipSeconds" type="number" value="${settings.autoSkipSeconds ?? 30}" /></div>
+        </div>
+        <div class="row">
+          <div><label>Tốc độ đọc</label><input id="readSpeed" type="number" step="0.1" value="${settings.readSpeed ?? 1}" /></div>
+          <div><label>Cỡ chữ thông báo</label><input id="notificationFontSize" type="number" value="${settings.notificationFontSize ?? 12}" /></div>
+        </div>
+        ${switchRow('notifyOnRide', 'Push thông báo cuốc', settings.notifyOnRide)}
+        ${switchRow('playRideSound', 'Phát âm báo cuốc mới', settings.playRideSound)}
+        ${switchRow('dedupeNotifications', 'Lọc trùng thông báo', settings.dedupeNotifications)}
+        ${switchRow('filterNotifications', 'Bật lọc thông báo', settings.filterNotifications)}
+        ${switchRow('readRideNotification', 'Đọc thông báo cuốc', settings.readRideNotification)}
+        ${switchRow('tapToQuickReceive', 'Chạm vào tin nhắn để nhận nhanh', settings.tapToQuickReceive)}
+        ${switchRow('swipeToReply', 'Vuốt để trả lời', settings.swipeToReply)}
+        ${switchRow('autoAccept', 'Tự động nhận', settings.autoAccept)}
+        <label>Vị trí nút nhận</label>
+        <select id="buttonPosition">
+          <option ${settings.buttonPosition === 'Bên trái' ? 'selected' : ''}>Bên trái</option>
+          <option ${settings.buttonPosition === 'Bên phải' ? 'selected' : ''}>Bên phải</option>
+        </select>
+      `;
+    }
+
     function splitKeywords(value) {
       return value.split(',').map(item => item.trim()).filter(Boolean);
     }
@@ -549,6 +585,27 @@
 
     async function saveSettings() {
       setDetailStatus('Đang lưu settings...');
+      const payload = collectSettingsPayload();
+      await api('/admin/api/users/' + state.selectedUserId + '/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      setDetailStatus('Đã lưu settings.');
+      await selectUser(state.selectedUserId);
+      activateTab('settings');
+    }
+
+    async function saveDefaultSettings() {
+      setDetailStatus('Đang lưu settings mặc định...');
+      state.defaultSettings = await api('/admin/api/default-settings', {
+        method: 'PATCH',
+        body: JSON.stringify(collectSettingsPayload()),
+      });
+      setDetailStatus('Đã lưu settings mặc định. User mới sẽ dùng bản này.');
+      renderDefaultSettings();
+    }
+
+    function collectSettingsPayload() {
       const payload = {
         replyTemplate: $('replyTemplate').value,
         rideSpeechTemplate: $('rideSpeechTemplate').value,
@@ -562,13 +619,7 @@
       };
       ['notifyOnRide','playRideSound','dedupeNotifications','filterNotifications','readRideNotification','tapToQuickReceive','swipeToReply','autoAccept']
         .forEach(id => payload[id] = $(id).checked);
-      await api('/admin/api/users/' + state.selectedUserId + '/settings', {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
-      setDetailStatus('Đã lưu settings.');
-      await selectUser(state.selectedUserId);
-      activateTab('settings');
+      return payload;
     }
 
     async function toggleGroup(zaloGroupId, isWatching) {
@@ -617,6 +668,7 @@
       showApp();
     });
     $('refreshBtn').addEventListener('click', () => loadAll().catch(error => alert(error.message)));
+    $('defaultSettingsBtn').addEventListener('click', () => showDefaultSettings().catch(error => alert(error.message)));
     $('search').addEventListener('input', renderUsers);
 
     showApp();

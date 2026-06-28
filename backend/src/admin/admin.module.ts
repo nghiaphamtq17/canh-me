@@ -1,5 +1,6 @@
 import {Module} from '@nestjs/common';
 import {MongooseModule} from '@nestjs/mongoose';
+import {SettingsModule} from '../settings/settings.module';
 import {UserSettings, UserSettingsSchema} from '../settings/user-settings.schema';
 import {SubscriptionLogsModule} from '../subscription-logs/subscription-logs.module';
 import {User, UserSchema} from '../users/user.schema';
@@ -9,6 +10,7 @@ import {AdminService} from './admin.service';
 
 @Module({
   imports: [
+    SettingsModule,
     SubscriptionLogsModule,
     MongooseModule.forFeature([
       {name: User.name, schema: UserSchema},
