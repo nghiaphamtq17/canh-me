@@ -531,6 +531,8 @@
         ${switchRow('notifyOnRide', 'Push thông báo cuốc', settings.notifyOnRide)}
         ${switchRow('playRideSound', 'Phát âm báo cuốc mới', settings.playRideSound)}
         ${switchRow('dedupeNotifications', 'Lọc trùng thông báo', settings.dedupeNotifications)}
+        ${switchRow('showImagePreview', 'Hiển thị ảnh', settings.showImagePreview)}
+        ${switchRow('showVoiceMessage', 'Hiển thị tin nhắn thoại', settings.showVoiceMessage)}
         ${switchRow('filterNotifications', 'Bật lọc thông báo', settings.filterNotifications)}
         ${switchRow('readRideNotification', 'Đọc thông báo cuốc', settings.readRideNotification)}
         ${switchRow('tapToQuickReceive', 'Chạm vào tin nhắn để nhận nhanh', settings.tapToQuickReceive)}
@@ -617,7 +619,7 @@
         notificationFontSize: Number($('notificationFontSize').value || 12),
         buttonPosition: $('buttonPosition').value,
       };
-      ['notifyOnRide','playRideSound','dedupeNotifications','filterNotifications','readRideNotification','tapToQuickReceive','swipeToReply','autoAccept']
+      ['notifyOnRide','playRideSound','dedupeNotifications','showImagePreview','showVoiceMessage','filterNotifications','readRideNotification','tapToQuickReceive','swipeToReply','autoAccept']
         .forEach(id => payload[id] = $(id).checked);
       return payload;
     }

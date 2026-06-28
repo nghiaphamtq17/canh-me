@@ -32,6 +32,8 @@ type AdminSettingsUpdate = Partial<{
   notifyOnRide: boolean;
   playRideSound: boolean;
   dedupeNotifications: boolean;
+  showImagePreview: boolean;
+  showVoiceMessage: boolean;
   filterNotifications: boolean;
   readRideNotification: boolean;
   notificationDuration: number;

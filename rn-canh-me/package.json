@@ -3,6 +3,10 @@
   "version": "0.0.1",
   "private": true,
   "scripts": {
+    "generate:api-config": "node scripts/generate-api-config.js",
+    "prestart": "node scripts/generate-api-config.js",
+    "preios": "node scripts/generate-api-config.js",
+    "preandroid": "node scripts/generate-api-config.js",
     "android": "react-native run-android",
     "ios": "react-native run-ios",
     "lint": "eslint .",

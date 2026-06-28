@@ -42,6 +42,14 @@ export class UpdateSettingsDto {
 
   @IsOptional()
   @IsBoolean()
+  showImagePreview?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showVoiceMessage?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   filterNotifications?: boolean;
 
   @IsOptional()

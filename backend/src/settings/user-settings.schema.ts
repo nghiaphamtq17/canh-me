@@ -11,6 +11,8 @@ export const DEFAULT_USER_SETTINGS = {
   notifyOnRide: true,
   playRideSound: true,
   dedupeNotifications: true,
+  showImagePreview: true,
+  showVoiceMessage: true,
   filterNotifications: true,
   readRideNotification: true,
   notificationDuration: 15,
@@ -48,6 +50,12 @@ export class UserSettings {
 
   @Prop({default: DEFAULT_USER_SETTINGS.dedupeNotifications})
   dedupeNotifications!: boolean;
+
+  @Prop({default: DEFAULT_USER_SETTINGS.showImagePreview})
+  showImagePreview!: boolean;
+
+  @Prop({default: DEFAULT_USER_SETTINGS.showVoiceMessage})
+  showVoiceMessage!: boolean;
 
   @Prop({default: DEFAULT_USER_SETTINGS.filterNotifications})
   filterNotifications!: boolean;

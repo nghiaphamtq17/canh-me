@@ -19,6 +19,7 @@ import {
 import nodejs from 'nodejs-mobile-react-native';
 import QRCode from 'react-native-qrcode-svg';
 import Svg, {Circle, Path, Rect} from 'react-native-svg';
+import {API_BASE_URL} from './src/apiConfig';
 
 type Tab = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
 
@@ -114,7 +115,6 @@ const {CanhMeNotifications} = NativeModules as {
   CanhMeNotifications?: NotificationBridge;
 };
 
-const API_BASE_URL = 'https://canh-me.vercel.app';
 const SPLASH_MIN_DURATION_MS = 1800;
 const APP_TAGLINE = 'Phản hồi nhanh - nhận cuốc dễ dàng';
 const QR_EXPIRES_IN_SECONDS = 120;
@@ -220,6 +220,7 @@ function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authFullName, setAuthFullName] = useState('');
   const [authStatus, setAuthStatus] = useState('');
+  const [settingsSyncStatus, setSettingsSyncStatus] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [tab, setTab] = useState<Tab>('watch');
   const [engineReady, setEngineReady] = useState(false);
@@ -281,6 +282,11 @@ function App() {
   const messagesRef = useRef<ZaloMessage[]>([]);
   const replyTemplateRef = useRef(replyTemplate);
   const syncedSettingsTokenRef = useRef<string | null>(null);
+  const lastServerSettingsJsonRef = useRef('');
+  const lastSavedSettingsJsonRef = useRef('');
+  const settingsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
   const canUseApp = Boolean(
     authSession && !isSubscriptionExpired(authSession.user),
   );
@@ -427,6 +433,38 @@ function App() {
     if (!storageLoaded) return;
     saveJson(STORAGE_KEYS.settings, currentSettings).catch(() => {});
   }, [currentSettings, storageLoaded]);
+
+  useEffect(() => {
+    if (!storageLoaded || !authSession) return;
+    const payload = buildBackendSettingsPayload(currentSettings);
+    const payloadJson = JSON.stringify(payload);
+    if (
+      payloadJson === lastServerSettingsJsonRef.current ||
+      payloadJson === lastSavedSettingsJsonRef.current
+    ) {
+      return;
+    }
+    if (settingsSaveTimerRef.current) {
+      clearTimeout(settingsSaveTimerRef.current);
+    }
+    setSettingsSyncStatus('Đang lưu cài đặt...');
+    settingsSaveTimerRef.current = setTimeout(() => {
+      saveSettingsToBackend(authSession.accessToken, payload, payloadJson).catch(
+        error => {
+          setSettingsSyncStatus(
+            String(error instanceof Error ? error.message : error),
+          );
+        },
+      );
+    }, 800);
+    return () => {
+      if (settingsSaveTimerRef.current) {
+        clearTimeout(settingsSaveTimerRef.current);
+      }
+    };
+    // Autosave should react to settings/auth/storage changes only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authSession, currentSettings, storageLoaded]);
 
   useEffect(() => {
     if (!canUseApp) return;
@@ -820,6 +858,56 @@ function App() {
     return fallback;
   }
 
+  function splitSettingKeywords(value: string) {
+    return value
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean);
+  }
+
+  function buildBackendSettingsPayload(settings: StoredSettings) {
+    return {
+      replyTemplate: settings.replyTemplate,
+      rideSpeechTemplate: settings.rideSpeechTemplate,
+      includeKeywords: splitSettingKeywords(settings.includeKeywords),
+      excludeKeywords: splitSettingKeywords(settings.excludeKeywords),
+      notifyOnRide: settings.notifyOnRide,
+      playRideSound: settings.playRideSound,
+      dedupeNotifications: settings.dedupeNotifications,
+      showImagePreview: settings.showImagePreview,
+      showVoiceMessage: settings.showVoiceMessage,
+      filterNotifications: settings.filterNotifications,
+      readRideNotification: settings.readRideNotification,
+      notificationDuration: settings.notificationDuration,
+      autoSkipSeconds: settings.autoSkipSeconds,
+      readSpeed: settings.readSpeed,
+      notificationFontSize: settings.notificationFontSize,
+      tapToQuickReceive: settings.tapToQuickReceive,
+      swipeToReply: settings.swipeToReply,
+      buttonPosition: settings.buttonPosition,
+      autoAccept: settings.autoAccept,
+    };
+  }
+
+  function normalizeBackendSettingsForCompare(settings: BackendSettings) {
+    return JSON.stringify(
+      buildBackendSettingsPayload({
+        ...currentSettings,
+        ...settings,
+        includeKeywords: normalizeKeywords(
+          settings.includeKeywords,
+          currentSettings.includeKeywords,
+        ),
+        excludeKeywords: normalizeKeywords(
+          settings.excludeKeywords,
+          currentSettings.excludeKeywords,
+        ),
+        buttonPosition:
+          settings.buttonPosition === 'Bên phải' ? 'Bên phải' : 'Bên trái',
+      }),
+    );
+  }
+
   function applyBackendSettings(settings: BackendSettings) {
     setReplyTemplate(settings.replyTemplate ?? replyTemplate);
     setRideSpeechTemplate(settings.rideSpeechTemplate ?? rideSpeechTemplate);
@@ -853,6 +941,7 @@ function App() {
   }
 
   async function syncSettingsFromBackend(accessToken: string) {
+    setSettingsSyncStatus('Đang tải cài đặt...');
     const response = await fetch(`${API_BASE_URL}/settings`, {
       headers: {Authorization: `Bearer ${accessToken}`},
     });
@@ -860,7 +949,34 @@ function App() {
     if (!response.ok) {
       throw new Error(data?.message || 'Không tải được settings từ backend.');
     }
-    applyBackendSettings(data as BackendSettings);
+    const backendSettings = data as BackendSettings;
+    lastServerSettingsJsonRef.current =
+      normalizeBackendSettingsForCompare(backendSettings);
+    lastSavedSettingsJsonRef.current = lastServerSettingsJsonRef.current;
+    applyBackendSettings(backendSettings);
+    setSettingsSyncStatus('Đã tải cài đặt từ server.');
+  }
+
+  async function saveSettingsToBackend(
+    accessToken: string,
+    payload: ReturnType<typeof buildBackendSettingsPayload>,
+    payloadJson: string,
+  ) {
+    const response = await fetch(`${API_BASE_URL}/settings`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.message || 'Không lưu được settings lên server.');
+    }
+    lastSavedSettingsJsonRef.current = payloadJson;
+    lastServerSettingsJsonRef.current = payloadJson;
+    setSettingsSyncStatus('Đã lưu cài đặt.');
   }
 
   async function submitAuth() {
@@ -1169,6 +1285,9 @@ function App() {
       return (
         <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
           <Text style={styles.pageTitle}>Cài đặt</Text>
+          {settingsSyncStatus ? (
+            <Text style={styles.settingsSyncStatus}>{settingsSyncStatus}</Text>
+          ) : null}
           <View style={styles.settingsSection}>
             <SettingSwitchRow
               title="Đẩy thông báo lên device"
@@ -1288,18 +1407,22 @@ function App() {
               value={tapToQuickReceive}
               onValueChange={setTapToQuickReceive}
             />
-            <ValueSettingRow
-              title="Nội dung trả lời"
-              value={`"${replyTemplate}"`}
-              onPress={() => {}}
-            />
+            <View style={styles.editableSettingBlock}>
+              <Text style={styles.editableSettingTitle}>Nội dung trả lời</Text>
+              <Text style={styles.settingsDesc}>
+                Tin nhắn sẽ tự gửi khi bấm “Nhận Cuốc”.
+              </Text>
+            </View>
             <TextInput
               value={replyTemplate}
               onChangeText={setReplyTemplate}
-              placeholder="ok"
+              placeholder="Em nhận cuốc ạ"
               placeholderTextColor="#777d8d"
-              style={styles.settingsInput}
+              style={[styles.settingsInput, styles.settingsInputInSection]}
               multiline
+              editable
+              returnKeyType="done"
+              blurOnSubmit
             />
             <SettingSwitchRow
               title="Vuốt để trả lời"
@@ -2673,6 +2796,21 @@ const styles = StyleSheet.create({
   },
   settingsTitle: {color: '#fff', fontSize: 19, fontWeight: '900'},
   settingsDesc: {color: '#989ba5', fontSize: 14, lineHeight: 21, marginTop: 8},
+  settingsSyncStatus: {
+    color: '#c9942d',
+    fontSize: 14,
+    marginTop: -8,
+    marginBottom: 12,
+  },
+  editableSettingBlock: {
+    paddingHorizontal: 18,
+    paddingTop: 16,
+  },
+  editableSettingTitle: {
+    color: '#e3e3e8',
+    fontSize: 19,
+    fontWeight: '800',
+  },
   inputLabel: {color: '#cfd3dc', fontSize: 14, fontWeight: '800', marginTop: 16},
   settingsInput: {
     minHeight: 50,
@@ -2686,6 +2824,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     marginTop: 10,
     textAlignVertical: 'top',
+  },
+  settingsInputInSection: {
+    marginHorizontal: 18,
+    marginBottom: 16,
   },
   tabBar: {
     flexDirection: 'row',

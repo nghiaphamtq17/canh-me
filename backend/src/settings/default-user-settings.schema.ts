@@ -30,6 +30,12 @@ export class DefaultUserSettings {
   @Prop({default: DEFAULT_USER_SETTINGS.dedupeNotifications})
   dedupeNotifications!: boolean;
 
+  @Prop({default: DEFAULT_USER_SETTINGS.showImagePreview})
+  showImagePreview!: boolean;
+
+  @Prop({default: DEFAULT_USER_SETTINGS.showVoiceMessage})
+  showVoiceMessage!: boolean;
+
   @Prop({default: DEFAULT_USER_SETTINGS.filterNotifications})
   filterNotifications!: boolean;
 
