@@ -65,8 +65,8 @@ export class SettingsService {
       .exec();
   }
 
-  getDefaultSettings() {
-    return this.defaultSettingsModel
+  async getDefaultSettings() {
+    const settings = await this.defaultSettingsModel
       .findOneAndUpdate(
         {key: DEFAULT_SETTINGS_KEY},
         {$setOnInsert: {key: DEFAULT_SETTINGS_KEY, ...DEFAULT_USER_SETTINGS}},
@@ -74,6 +74,7 @@ export class SettingsService {
       )
       .lean()
       .exec();
+    return {...DEFAULT_USER_SETTINGS, ...settings, key: DEFAULT_SETTINGS_KEY};
   }
 
   updateDefaultSettings(dto: UpdateSettingsDto) {

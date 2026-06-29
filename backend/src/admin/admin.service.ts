@@ -31,6 +31,8 @@ type AdminSettingsUpdate = Partial<{
   excludeKeywords: string[];
   notifyOnRide: boolean;
   playRideSound: boolean;
+  notificationSoundType: string;
+  notificationSoundName: string;
   dedupeNotifications: boolean;
   showImagePreview: boolean;
   showVoiceMessage: boolean;

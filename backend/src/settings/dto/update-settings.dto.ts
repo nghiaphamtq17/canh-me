@@ -37,6 +37,14 @@ export class UpdateSettingsDto {
   playRideSound?: boolean;
 
   @IsOptional()
+  @IsIn(['default', 'beep', 'silent', 'custom'])
+  notificationSoundType?: string;
+
+  @IsOptional()
+  @IsString()
+  notificationSoundName?: string;
+
+  @IsOptional()
   @IsBoolean()
   dedupeNotifications?: boolean;
 

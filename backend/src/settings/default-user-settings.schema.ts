@@ -27,6 +27,12 @@ export class DefaultUserSettings {
   @Prop({default: DEFAULT_USER_SETTINGS.playRideSound})
   playRideSound!: boolean;
 
+  @Prop({default: DEFAULT_USER_SETTINGS.notificationSoundType})
+  notificationSoundType!: string;
+
+  @Prop({default: DEFAULT_USER_SETTINGS.notificationSoundName})
+  notificationSoundName!: string;
+
   @Prop({default: DEFAULT_USER_SETTINGS.dedupeNotifications})
   dedupeNotifications!: boolean;
 

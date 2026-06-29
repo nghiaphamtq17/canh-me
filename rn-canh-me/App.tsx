@@ -60,6 +60,8 @@ type AuthSession = {
   user: AuthUser;
 };
 
+type NotificationSoundType = 'default' | 'beep' | 'silent' | 'custom';
+
 type StoredSettings = {
   replyTemplate: string;
   rideSpeechTemplate: string;
@@ -67,6 +69,8 @@ type StoredSettings = {
   excludeKeywords: string;
   notifyOnRide: boolean;
   playRideSound: boolean;
+  notificationSoundType: NotificationSoundType;
+  notificationSoundName: string;
   dedupeNotifications: boolean;
   showImagePreview: boolean;
   showVoiceMessage: boolean;
@@ -91,11 +95,17 @@ type BackendSettings = Partial<
 
 type NotificationBridge = {
   requestPermission: () => Promise<boolean>;
+  pickNotificationSound?: () => Promise<{
+    fileName: string;
+    label?: string;
+  }>;
   show: (
     title: string,
     body: string,
     sound: boolean,
     delay: number,
+    soundType: NotificationSoundType,
+    soundName: string,
   ) => Promise<boolean>;
   showRide: (
     title: string,
@@ -104,6 +114,8 @@ type NotificationBridge = {
     delay: number,
     messageId: string,
     conversationId: string,
+    soundType: NotificationSoundType,
+    soundName: string,
   ) => Promise<boolean>;
   speak: (text: string, rate: number) => Promise<boolean>;
   setString: (key: string, value: string) => Promise<boolean>;
@@ -230,7 +242,6 @@ function App() {
   const [qrGeneratedAt, setQrGeneratedAt] = useState<number | null>(null);
   const [qrStatus, setQrStatus] = useState('Chưa liên kết Zalo.');
   const [linked, setLinked] = useState(false);
-  const [listening, setListening] = useState(false);
   const [groups, setGroups] = useState<ZaloGroup[]>([]);
   const [messages, setMessages] = useState<ZaloMessage[]>([]);
   const [handledMessageIds, setHandledMessageIds] = useState<Set<string>>(
@@ -255,6 +266,9 @@ function App() {
   const [messageSearch, setMessageSearch] = useState('');
   const [notifyOnRide, setNotifyOnRide] = useState(true);
   const [playRideSound, setPlayRideSound] = useState(true);
+  const [notificationSoundType, setNotificationSoundType] =
+    useState<NotificationSoundType>('default');
+  const [notificationSoundName, setNotificationSoundName] = useState('');
   const [dedupeNotifications, setDedupeNotifications] = useState(true);
   const [showImagePreview, setShowImagePreview] = useState(true);
   const [showVoiceMessage, setShowVoiceMessage] = useState(true);
@@ -299,6 +313,8 @@ function App() {
       excludeKeywords,
       notifyOnRide,
       playRideSound,
+      notificationSoundType,
+      notificationSoundName,
       dedupeNotifications,
       showImagePreview,
       showVoiceMessage,
@@ -320,6 +336,8 @@ function App() {
       excludeKeywords,
       notifyOnRide,
       playRideSound,
+      notificationSoundType,
+      notificationSoundName,
       dedupeNotifications,
       showImagePreview,
       showVoiceMessage,
@@ -365,6 +383,15 @@ function App() {
           setExcludeKeywords(storedSettings.excludeKeywords ?? excludeKeywords);
           setNotifyOnRide(storedSettings.notifyOnRide ?? notifyOnRide);
           setPlayRideSound(storedSettings.playRideSound ?? playRideSound);
+          setNotificationSoundType(
+            normalizeNotificationSoundType(
+              storedSettings.notificationSoundType,
+              notificationSoundType,
+            ),
+          );
+          setNotificationSoundName(
+            storedSettings.notificationSoundName ?? notificationSoundName,
+          );
           setDedupeNotifications(
             storedSettings.dedupeNotifications ?? dedupeNotifications,
           );
@@ -569,14 +596,7 @@ function App() {
       setGroups(nextGroups);
       setQrStatus(`Đã lấy ${nextGroups.length} nhóm Zalo.`);
     }
-    if (event.type === 'listen:connected') {
-      setListening(true);
-    }
-    if (event.type === 'listen:closed') {
-      setListening(false);
-    }
     if (event.type === 'listen:error') {
-      setListening(false);
       console.warn('Zalo listen error', payload.error);
     }
     if (event.type === 'engine:log') {
@@ -786,6 +806,8 @@ function App() {
             1,
             item.id,
             item.conversationId,
+            notificationSoundType,
+            notificationSoundName,
           );
         })
         .then(() => {
@@ -805,6 +827,8 @@ function App() {
     watchFeed,
     notifyOnRide,
     playRideSound,
+    notificationSoundType,
+    notificationSoundName,
     dedupeNotifications,
     readRideNotification,
     rideSpeechTemplate,
@@ -858,6 +882,60 @@ function App() {
     return fallback;
   }
 
+  function normalizeNotificationSoundType(
+    value: unknown,
+    fallback: NotificationSoundType,
+  ): NotificationSoundType {
+    if (
+      value === 'default' ||
+      value === 'beep' ||
+      value === 'silent' ||
+      value === 'custom'
+    ) {
+      return value;
+    }
+    return fallback;
+  }
+
+  function getNotificationSoundLabel(value: NotificationSoundType) {
+    if (value === 'default') return 'Chuông mặc định của app';
+    if (value === 'beep') return 'Bíp';
+    if (value === 'silent') return 'Tắt âm';
+    if (value === 'custom') return 'File custom';
+    return 'Chuông mặc định của app';
+  }
+
+  function cycleNotificationSoundType() {
+    setNotificationSoundType(current => {
+      if (current === 'default') return 'beep';
+      if (current === 'beep') return 'silent';
+      if (current === 'silent') return 'custom';
+      return 'default';
+    });
+  }
+
+  async function pickCustomNotificationSound() {
+    if (!CanhMeNotifications?.pickNotificationSound) {
+      setQrStatus('Thiết bị hiện tại chưa hỗ trợ chọn file âm báo.');
+      return;
+    }
+    try {
+      const sound = await CanhMeNotifications.pickNotificationSound();
+      if (!sound?.fileName) return;
+      setNotificationSoundType('custom');
+      setNotificationSoundName(sound.fileName);
+      setQrStatus(
+        `Đã chọn âm báo: ${sound.label || sound.fileName}. iOS hỗ trợ .caf, .aiff, .wav dưới 30 giây.`,
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error || '');
+      if (!message.toLowerCase().includes('cancel')) {
+        setQrStatus(`Không chọn được âm báo: ${message}`);
+      }
+    }
+  }
+
   function splitSettingKeywords(value: string) {
     return value
       .split(',')
@@ -873,6 +951,8 @@ function App() {
       excludeKeywords: splitSettingKeywords(settings.excludeKeywords),
       notifyOnRide: settings.notifyOnRide,
       playRideSound: settings.playRideSound,
+      notificationSoundType: settings.notificationSoundType,
+      notificationSoundName: settings.notificationSoundName,
       dedupeNotifications: settings.dedupeNotifications,
       showImagePreview: settings.showImagePreview,
       showVoiceMessage: settings.showVoiceMessage,
@@ -904,6 +984,10 @@ function App() {
         ),
         buttonPosition:
           settings.buttonPosition === 'Bên phải' ? 'Bên phải' : 'Bên trái',
+        notificationSoundType: normalizeNotificationSoundType(
+          settings.notificationSoundType,
+          currentSettings.notificationSoundType,
+        ),
       }),
     );
   }
@@ -919,6 +1003,15 @@ function App() {
     );
     setNotifyOnRide(settings.notifyOnRide ?? notifyOnRide);
     setPlayRideSound(settings.playRideSound ?? playRideSound);
+    setNotificationSoundType(
+      normalizeNotificationSoundType(
+        settings.notificationSoundType,
+        notificationSoundType,
+      ),
+    );
+    setNotificationSoundName(
+      settings.notificationSoundName ?? notificationSoundName,
+    );
     setDedupeNotifications(
       settings.dedupeNotifications ?? dedupeNotifications,
     );
@@ -1090,14 +1183,7 @@ function App() {
       <View style={styles.header}>
         <Text style={styles.title}>{getTabTitle(tab)}</Text>
         <View style={styles.headerRight}>
-          {linked ? (
-            <View style={styles.autoRow}>
-              <Text style={styles.autoText}>Tự động:</Text>
-              <Switch value={listening} disabled />
-            </View>
-          ) : (
-            <Text style={styles.counter}>{watchedGroups.length}/{groups.length}</Text>
-          )}
+          <Text style={styles.counter}>{watchedGroups.length}/{groups.length}</Text>
         </View>
       </View>
 
@@ -1295,10 +1381,34 @@ function App() {
               onValueChange={setNotifyOnRide}
             />
             <SettingSwitchRow
-              title="Phát âm báo cuốc mới"
+              title="Chuông thông báo cuốc"
               value={playRideSound}
               onValueChange={setPlayRideSound}
             />
+            <ValueSettingRow
+              title="Chọn chuông"
+              value={getNotificationSoundLabel(notificationSoundType)}
+              onPress={cycleNotificationSoundType}
+            />
+            {notificationSoundType === 'custom' ? (
+              <>
+                <Text style={styles.settingsDesc}>
+                  Chọn file .caf, .aiff hoặc .wav dưới 30 giây để làm âm báo.
+                </Text>
+                <ValueSettingRow
+                  title="Chọn file âm thanh"
+                  value={notificationSoundName || 'Chưa chọn'}
+                  onPress={pickCustomNotificationSound}
+                />
+                <TextInput
+                  value={notificationSoundName}
+                  onChangeText={setNotificationSoundName}
+                  placeholder="ten-file.caf"
+                  placeholderTextColor="#777d8d"
+                  style={styles.settingsInput}
+                />
+              </>
+            ) : null}
             <SettingSwitchRow
               title="Lọc trùng thông báo"
               info
@@ -1346,12 +1456,12 @@ function App() {
 
           <View style={styles.settingsSection}>
             <SettingSwitchRow
-              title="Đọc thông báo cuốc"
+              title="Đọc nội dung cuốc"
               value={readRideNotification}
               onValueChange={setReadRideNotification}
             />
             <Text style={styles.settingsDesc}>
-              Tiếng thông báo khi có cuốc mới. Có thể dùng {'{group}'},{' '}
+              Nội dung đọc khi có cuốc mới. Có thể dùng {'{group}'},{' '}
               {'{message}'}, {'{sender}'}.
             </Text>
             <TextInput
@@ -2422,8 +2532,6 @@ const styles = StyleSheet.create({
   title: {fontSize: 34, fontWeight: '800', color: '#fff'},
   headerRight: {alignItems: 'flex-end', gap: 6},
   counter: {color: '#f6a623', fontSize: 16, fontWeight: '700'},
-  autoRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  autoText: {color: '#88b5da', fontSize: 18, fontWeight: '800'},
   listenBadge: {color: '#777', fontSize: 12, fontWeight: '700'},
   listenOn: {color: '#1fa2ff'},
   notice: {

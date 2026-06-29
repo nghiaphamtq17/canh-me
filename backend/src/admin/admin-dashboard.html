@@ -528,13 +528,25 @@
           <div><label>Tốc độ đọc</label><input id="readSpeed" type="number" step="0.1" value="${settings.readSpeed ?? 1}" /></div>
           <div><label>Cỡ chữ thông báo</label><input id="notificationFontSize" type="number" value="${settings.notificationFontSize ?? 12}" /></div>
         </div>
+        <div class="row">
+          <div>
+            <label>Chọn chuông thông báo cuốc</label>
+            <select id="notificationSoundType">
+              <option value="default" ${(settings.notificationSoundType || 'default') === 'default' ? 'selected' : ''}>Chuông mặc định của app</option>
+              <option value="beep" ${settings.notificationSoundType === 'beep' ? 'selected' : ''}>Bíp</option>
+              <option value="silent" ${settings.notificationSoundType === 'silent' ? 'selected' : ''}>Tắt âm</option>
+              <option value="custom" ${settings.notificationSoundType === 'custom' ? 'selected' : ''}>File custom</option>
+            </select>
+          </div>
+          <div><label>Tên file âm custom trong app bundle</label><input id="notificationSoundName" value="${attr(settings.notificationSoundName || '')}" placeholder="vi-du.caf" /></div>
+        </div>
         ${switchRow('notifyOnRide', 'Push thông báo cuốc', settings.notifyOnRide)}
-        ${switchRow('playRideSound', 'Phát âm báo cuốc mới', settings.playRideSound)}
+        ${switchRow('playRideSound', 'Chuông thông báo cuốc', settings.playRideSound)}
         ${switchRow('dedupeNotifications', 'Lọc trùng thông báo', settings.dedupeNotifications)}
         ${switchRow('showImagePreview', 'Hiển thị ảnh', settings.showImagePreview)}
         ${switchRow('showVoiceMessage', 'Hiển thị tin nhắn thoại', settings.showVoiceMessage)}
         ${switchRow('filterNotifications', 'Bật lọc thông báo', settings.filterNotifications)}
-        ${switchRow('readRideNotification', 'Đọc thông báo cuốc', settings.readRideNotification)}
+        ${switchRow('readRideNotification', 'Đọc nội dung cuốc', settings.readRideNotification)}
         ${switchRow('tapToQuickReceive', 'Chạm vào tin nhắn để nhận nhanh', settings.tapToQuickReceive)}
         ${switchRow('swipeToReply', 'Vuốt để trả lời', settings.swipeToReply)}
         ${switchRow('autoAccept', 'Tự động nhận', settings.autoAccept)}
@@ -617,6 +629,8 @@
         autoSkipSeconds: Number($('autoSkipSeconds').value || 30),
         readSpeed: Number($('readSpeed').value || 1),
         notificationFontSize: Number($('notificationFontSize').value || 12),
+        notificationSoundType: $('notificationSoundType').value,
+        notificationSoundName: $('notificationSoundName').value.trim(),
         buttonPosition: $('buttonPosition').value,
       };
       ['notifyOnRide','playRideSound','dedupeNotifications','showImagePreview','showVoiceMessage','filterNotifications','readRideNotification','tapToQuickReceive','swipeToReply','autoAccept']

@@ -10,6 +10,8 @@ export const DEFAULT_USER_SETTINGS = {
   excludeKeywords: ['hủy', 'huỷ', 'đã nhận', 'full', 'xong'],
   notifyOnRide: true,
   playRideSound: true,
+  notificationSoundType: 'default',
+  notificationSoundName: '',
   dedupeNotifications: true,
   showImagePreview: true,
   showVoiceMessage: true,
@@ -47,6 +49,12 @@ export class UserSettings {
 
   @Prop({default: DEFAULT_USER_SETTINGS.playRideSound})
   playRideSound!: boolean;
+
+  @Prop({default: DEFAULT_USER_SETTINGS.notificationSoundType})
+  notificationSoundType!: string;
+
+  @Prop({default: DEFAULT_USER_SETTINGS.notificationSoundName})
+  notificationSoundName!: string;
 
   @Prop({default: DEFAULT_USER_SETTINGS.dedupeNotifications})
   dedupeNotifications!: boolean;

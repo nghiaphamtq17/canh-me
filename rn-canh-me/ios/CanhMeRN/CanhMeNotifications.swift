@@ -3,10 +3,13 @@ import AVFoundation
 import React
 import UIKit
 import UserNotifications
+import UniformTypeIdentifiers
 
 @objc(CanhMeNotifications)
-class CanhMeNotifications: RCTEventEmitter {
+class CanhMeNotifications: RCTEventEmitter, UIDocumentPickerDelegate {
   private let speechSynthesizer = AVSpeechSynthesizer()
+  private var soundPickerResolve: RCTPromiseResolveBlock?
+  private var soundPickerReject: RCTPromiseRejectBlock?
   private static let categoryIdentifier = "CANH_ME_RIDE_ACTIONS"
   private static let acceptActionIdentifier = "CANH_ME_ACCEPT_RIDE"
   private static let skipActionIdentifier = "CANH_ME_SKIP_RIDE"
@@ -35,6 +38,63 @@ class CanhMeNotifications: RCTEventEmitter {
     return ["notificationAction"]
   }
 
+  @objc(pickNotificationSound:rejecter:)
+  func pickNotificationSound(
+    _ resolve: @escaping RCTPromiseResolveBlock,
+    rejecter reject: @escaping RCTPromiseRejectBlock
+  ) {
+    DispatchQueue.main.async {
+      guard self.soundPickerResolve == nil else {
+        reject("sound_picker_busy", "Đang mở trình chọn âm thanh.", nil)
+        return
+      }
+      guard let presenter = Self.topViewController() else {
+        reject("sound_picker_no_presenter", "Không tìm thấy màn hình để mở trình chọn file.", nil)
+        return
+      }
+
+      self.soundPickerResolve = resolve
+      self.soundPickerReject = reject
+      let picker = UIDocumentPickerViewController(
+        forOpeningContentTypes: [.audio],
+        asCopy: true
+      )
+      picker.delegate = self
+      picker.allowsMultipleSelection = false
+      presenter.present(picker, animated: true)
+    }
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    soundPickerReject?("sound_picker_cancelled", "Đã hủy chọn âm thanh.", nil)
+    soundPickerResolve = nil
+    soundPickerReject = nil
+  }
+
+  func documentPicker(
+    _ controller: UIDocumentPickerViewController,
+    didPickDocumentsAt urls: [URL]
+  ) {
+    guard let sourceURL = urls.first else {
+      soundPickerReject?("sound_picker_empty", "Không nhận được file âm thanh.", nil)
+      soundPickerResolve = nil
+      soundPickerReject = nil
+      return
+    }
+
+    do {
+      let fileName = try Self.copySoundToLibrary(sourceURL)
+      soundPickerResolve?([
+        "fileName": fileName,
+        "label": sourceURL.deletingPathExtension().lastPathComponent,
+      ])
+    } catch {
+      soundPickerReject?("sound_picker_copy_failed", error.localizedDescription, error)
+    }
+    soundPickerResolve = nil
+    soundPickerReject = nil
+  }
+
   static func configureRideActions() {
     let accept = UNNotificationAction(
       identifier: acceptActionIdentifier,
@@ -53,6 +113,78 @@ class CanhMeNotifications: RCTEventEmitter {
       options: []
     )
     UNUserNotificationCenter.current().setNotificationCategories([category])
+  }
+
+  private static func topViewController(
+    base: UIViewController? = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap { $0.windows }
+      .first { $0.isKeyWindow }?
+      .rootViewController
+  ) -> UIViewController? {
+    if let navigation = base as? UINavigationController {
+      return topViewController(base: navigation.visibleViewController)
+    }
+    if let tab = base as? UITabBarController {
+      return topViewController(base: tab.selectedViewController)
+    }
+    if let presented = base?.presentedViewController {
+      return topViewController(base: presented)
+    }
+    return base
+  }
+
+  private static func copySoundToLibrary(_ sourceURL: URL) throws -> String {
+    let hasAccess = sourceURL.startAccessingSecurityScopedResource()
+    defer {
+      if hasAccess {
+        sourceURL.stopAccessingSecurityScopedResource()
+      }
+    }
+
+    let fileManager = FileManager.default
+    let libraryURL = try fileManager.url(
+      for: .libraryDirectory,
+      in: .userDomainMask,
+      appropriateFor: nil,
+      create: true
+    )
+    let soundsURL = libraryURL.appendingPathComponent("Sounds", isDirectory: true)
+    if !fileManager.fileExists(atPath: soundsURL.path) {
+      try fileManager.createDirectory(
+        at: soundsURL,
+        withIntermediateDirectories: true
+      )
+    }
+
+    let allowedExtensions = ["caf", "aiff", "aif", "wav"]
+    let ext = sourceURL.pathExtension.lowercased()
+    guard allowedExtensions.contains(ext) else {
+      throw NSError(
+        domain: "CanhMeNotifications",
+        code: 400,
+        userInfo: [
+          NSLocalizedDescriptionKey:
+            "iOS chỉ hỗ trợ âm notification dạng .caf, .aiff hoặc .wav."
+        ]
+      )
+    }
+
+    let safeBaseName = sourceURL
+      .deletingPathExtension()
+      .lastPathComponent
+      .components(separatedBy: CharacterSet.alphanumerics.inverted)
+      .filter { !$0.isEmpty }
+      .joined(separator: "-")
+      .prefix(32)
+    let baseName = safeBaseName.isEmpty ? "custom" : String(safeBaseName)
+    let fileName = "canh-me-\(baseName)-\(Int(Date().timeIntervalSince1970)).\(ext)"
+    let destinationURL = soundsURL.appendingPathComponent(fileName)
+    if fileManager.fileExists(atPath: destinationURL.path) {
+      try fileManager.removeItem(at: destinationURL)
+    }
+    try fileManager.copyItem(at: sourceURL, to: destinationURL)
+    return fileName
   }
 
   @objc
@@ -77,12 +209,14 @@ class CanhMeNotifications: RCTEventEmitter {
     }
   }
 
-  @objc(show:body:sound:delay:resolver:rejecter:)
+  @objc(show:body:sound:delay:soundType:soundName:resolver:rejecter:)
   func show(
     _ title: String,
     body: String,
     sound: Bool,
     delay: NSNumber,
+    soundType: String,
+    soundName: String,
     resolver resolve: @escaping RCTPromiseResolveBlock,
     rejecter reject: @escaping RCTPromiseRejectBlock
   ) {
@@ -90,9 +224,12 @@ class CanhMeNotifications: RCTEventEmitter {
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = body
-    if sound {
-      content.sound = .default
-    }
+    Self.applyNotificationSound(
+      to: content,
+      enabled: sound,
+      soundType: soundType,
+      soundName: soundName
+    )
     if let attachment = Self.makeLogoAttachment() {
       content.attachments = [attachment]
     }
@@ -185,7 +322,37 @@ class CanhMeNotifications: RCTEventEmitter {
     )
   }
 
-  @objc(showRide:body:sound:delay:messageId:conversationId:resolver:rejecter:)
+  private static func applyNotificationSound(
+    to content: UNMutableNotificationContent,
+    enabled: Bool,
+    soundType: String,
+    soundName: String
+  ) {
+    guard enabled, soundType != "silent" else { return }
+
+    if soundType == "beep" || soundType == "default" {
+      content.sound = UNNotificationSound(
+        named: UNNotificationSoundName("canh-me-beep.caf")
+      )
+      return
+    }
+
+    if soundType == "custom" {
+      let trimmedName = soundName.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmedName.isEmpty {
+        content.sound = UNNotificationSound(
+          named: UNNotificationSoundName(trimmedName)
+        )
+        return
+      }
+    }
+
+    content.sound = UNNotificationSound(
+      named: UNNotificationSoundName("canh-me-beep.caf")
+    )
+  }
+
+  @objc(showRide:body:sound:delay:messageId:conversationId:soundType:soundName:resolver:rejecter:)
   func showRide(
     _ title: String,
     body: String,
@@ -193,6 +360,8 @@ class CanhMeNotifications: RCTEventEmitter {
     delay: NSNumber,
     messageId: String,
     conversationId: String,
+    soundType: String,
+    soundName: String,
     resolver resolve: @escaping RCTPromiseResolveBlock,
     rejecter reject: @escaping RCTPromiseRejectBlock
   ) {
@@ -205,9 +374,12 @@ class CanhMeNotifications: RCTEventEmitter {
       "messageId": messageId,
       "conversationId": conversationId,
     ]
-    if sound {
-      content.sound = .default
-    }
+    Self.applyNotificationSound(
+      to: content,
+      enabled: sound,
+      soundType: soundType,
+      soundName: soundName
+    )
     if let attachment = Self.makeLogoAttachment() {
       content.attachments = [attachment]
     }

@@ -5,10 +5,15 @@
 RCT_EXTERN_METHOD(requestPermission:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(pickNotificationSound:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject)
+
 RCT_EXTERN_METHOD(show:(NSString *)title
                   body:(NSString *)body
                   sound:(BOOL)sound
                   delay:(nonnull NSNumber *)delay
+                  soundType:(NSString *)soundType
+                  soundName:(NSString *)soundName
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
@@ -18,6 +23,8 @@ RCT_EXTERN_METHOD(showRide:(NSString *)title
                   delay:(nonnull NSNumber *)delay
                   messageId:(NSString *)messageId
                   conversationId:(NSString *)conversationId
+                  soundType:(NSString *)soundType
+                  soundName:(NSString *)soundName
                   resolver:(RCTPromiseResolveBlock)resolve
                   rejecter:(RCTPromiseRejectBlock)reject)
 
