@@ -13,6 +13,7 @@ const USER_AGENT =
 
 let api = null;
 let listener = null;
+let loginSessionId = 0;
 let loginState = {
   qr: null,
   scanned: false,
@@ -282,6 +283,7 @@ async function replyToMessage({messageId, conversationId, text, quoteData}) {
 
 async function loginQr() {
   stopListener();
+  const sessionId = ++loginSessionId;
   sendLog('loginQr:start');
   api = null;
   loginState = {
@@ -301,6 +303,7 @@ async function loginQr() {
     },
     event => {
       if (event.type === LoginQRCallbackEventType.QRCodeGenerated) {
+        if (sessionId !== loginSessionId) return;
         const imageFileUri = saveQrImage(event.data.code, event.data.image);
         loginState.qr = {
           code: event.data.code,
@@ -313,6 +316,7 @@ async function loginQr() {
         send('qr:generated', loginState.qr);
       }
       if (event.type === LoginQRCallbackEventType.QRCodeScanned) {
+        if (sessionId !== loginSessionId) return;
         loginState.scanned = true;
         send('qr:scanned', {
           displayName: event.data?.display_name || event.data?.name || '',
@@ -320,6 +324,7 @@ async function loginQr() {
         });
       }
       if (event.type === LoginQRCallbackEventType.GotLoginInfo) {
+        if (sessionId !== loginSessionId) return;
         send('qr:credentials', {
           cookie: event.data?.cookie || [],
           imei: event.data?.imei || '',
@@ -328,14 +333,21 @@ async function loginQr() {
         });
       }
       if (event.type === LoginQRCallbackEventType.QRCodeExpired) {
+        if (sessionId !== loginSessionId) return;
         send('qr:expired');
       }
       if (event.type === LoginQRCallbackEventType.QRCodeDeclined) {
+        if (sessionId !== loginSessionId) return;
         send('qr:declined');
       }
     },
   );
 
+  if (sessionId !== loginSessionId) {
+    api = null;
+    sendLog('loginQr:cancelled', {sessionId});
+    return;
+  }
   loginState.loggedIn = true;
   sendLog('loginQr:success');
   send('login:success');
@@ -363,6 +375,7 @@ async function restoreZalo(credentials) {
 }
 
 function unlinkZalo() {
+  loginSessionId += 1;
   stopListener();
   api = null;
   loginState = {
@@ -444,6 +457,7 @@ function stopListener() {
 async function handleCommand(command) {
   const {id, type} = command;
   try {
+    if (type === 'engine:ping') send('engine:ready', {userAgent: USER_AGENT});
     if (type === 'qr:generate') await loginQr();
     if (type === 'groups:refresh') await fetchGroups();
     if (type === 'zalo:restore') await restoreZalo(command.payload || {});

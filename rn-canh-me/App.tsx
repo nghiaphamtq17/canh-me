@@ -4,6 +4,7 @@ import {
   Easing,
   FlatList,
   Image,
+  Modal,
   NativeEventEmitter,
   NativeModules,
   Pressable,
@@ -22,6 +23,15 @@ import Svg, {Circle, Path, Rect} from 'react-native-svg';
 import {API_BASE_URL} from './src/apiConfig';
 
 type Tab = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
+type MessagesSubTab = 'all' | 'watching' | 'history';
+
+type RideHistoryPage = {
+  items: ZaloMessage[];
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+};
 
 type ZaloGroup = {
   id: string;
@@ -35,6 +45,7 @@ type ZaloMessage = {
   id: string;
   conversationId: string;
   conversationTitle: string;
+  senderId?: string;
   senderName?: string;
   msgType?: string;
   text: string;
@@ -64,7 +75,6 @@ type NotificationSoundType = 'default' | 'beep' | 'silent' | 'custom';
 
 type StoredSettings = {
   replyTemplate: string;
-  rideSpeechTemplate: string;
   includeKeywords: string;
   excludeKeywords: string;
   notifyOnRide: boolean;
@@ -75,10 +85,8 @@ type StoredSettings = {
   showImagePreview: boolean;
   showVoiceMessage: boolean;
   filterNotifications: boolean;
-  readRideNotification: boolean;
-  notificationDuration: number;
+  notificationDuration?: number;
   autoSkipSeconds: number;
-  readSpeed: number;
   notificationFontSize: number;
   tapToQuickReceive: boolean;
   swipeToReply: boolean;
@@ -184,13 +192,6 @@ function isSubscriptionExpired(user: AuthUser) {
   );
 }
 
-function formatRideSpeech(template: string, message: ZaloMessage) {
-  return (template.trim() || '{group}. {message}')
-    .replace(/\{group\}/g, message.conversationTitle)
-    .replace(/\{message\}/g, message.text)
-    .replace(/\{sender\}/g, message.senderName || 'Zalo');
-}
-
 function getTabTitle(tab: Tab) {
   const titles: Record<Tab, string> = {
     watch: 'Canh me',
@@ -244,6 +245,11 @@ function App() {
   const [linked, setLinked] = useState(false);
   const [groups, setGroups] = useState<ZaloGroup[]>([]);
   const [messages, setMessages] = useState<ZaloMessage[]>([]);
+  const [rideHistory, setRideHistory] = useState<ZaloMessage[]>([]);
+  const [rideHistoryPage, setRideHistoryPage] = useState(1);
+  const [rideHistoryTotalPages, setRideHistoryTotalPages] = useState(1);
+  const [rideHistoryTotal, setRideHistoryTotal] = useState(0);
+  const [rideHistoryLoading, setRideHistoryLoading] = useState(false);
   const [handledMessageIds, setHandledMessageIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -254,9 +260,6 @@ function App() {
     Record<string, number>
   >({});
   const [replyTemplate, setReplyTemplate] = useState('Em nhận cuốc ạ');
-  const [rideSpeechTemplate, setRideSpeechTemplate] = useState(
-    '{group}. {message}',
-  );
   const [includeKeywords, setIncludeKeywords] = useState(
     'cuốc, đón, trả, đi, sân bay, bến xe, km, 250k, 300k, kcn, bệnh viện, bv',
   );
@@ -264,19 +267,18 @@ function App() {
     'hủy, huỷ, đã nhận, full, xong',
   );
   const [messageSearch, setMessageSearch] = useState('');
+  const [messagesSubTab, setMessagesSubTab] = useState<MessagesSubTab>('all');
   const [notifyOnRide, setNotifyOnRide] = useState(true);
   const [playRideSound, setPlayRideSound] = useState(true);
   const [notificationSoundType, setNotificationSoundType] =
     useState<NotificationSoundType>('default');
   const [notificationSoundName, setNotificationSoundName] = useState('');
+  const [soundSelectVisible, setSoundSelectVisible] = useState(false);
   const [dedupeNotifications, setDedupeNotifications] = useState(true);
   const [showImagePreview, setShowImagePreview] = useState(true);
   const [showVoiceMessage, setShowVoiceMessage] = useState(true);
   const [filterNotifications, setFilterNotifications] = useState(true);
-  const [readRideNotification, setReadRideNotification] = useState(true);
-  const [notificationDuration, setNotificationDuration] = useState(15);
   const [autoSkipSeconds, setAutoSkipSeconds] = useState(30);
-  const [readSpeed, setReadSpeed] = useState(1);
   const [notificationFontSize, setNotificationFontSize] = useState(12);
   const [tapToQuickReceive, setTapToQuickReceive] = useState(false);
   const [swipeToReply, setSwipeToReply] = useState(false);
@@ -308,7 +310,6 @@ function App() {
   const currentSettings = useMemo<StoredSettings>(
     () => ({
       replyTemplate,
-      rideSpeechTemplate,
       includeKeywords,
       excludeKeywords,
       notifyOnRide,
@@ -319,10 +320,7 @@ function App() {
       showImagePreview,
       showVoiceMessage,
       filterNotifications,
-      readRideNotification,
-      notificationDuration,
       autoSkipSeconds,
-      readSpeed,
       notificationFontSize,
       tapToQuickReceive,
       swipeToReply,
@@ -331,7 +329,6 @@ function App() {
     }),
     [
       replyTemplate,
-      rideSpeechTemplate,
       includeKeywords,
       excludeKeywords,
       notifyOnRide,
@@ -342,10 +339,7 @@ function App() {
       showImagePreview,
       showVoiceMessage,
       filterNotifications,
-      readRideNotification,
-      notificationDuration,
       autoSkipSeconds,
-      readSpeed,
       notificationFontSize,
       tapToQuickReceive,
       swipeToReply,
@@ -369,16 +363,18 @@ function App() {
       minimumSplash,
     ])
       .then(([[storedAuth, storedSettings, storedWatchingIds, storedZalo]]) => {
-        return [storedAuth, storedSettings, storedWatchingIds, storedZalo] as const;
+        return [
+          storedAuth,
+          storedSettings,
+          storedWatchingIds,
+          storedZalo,
+        ] as const;
       })
       .then(([storedAuth, storedSettings, storedWatchingIds, storedZalo]) => {
         if (!mounted) return;
         if (storedAuth) setAuthSession(storedAuth);
         if (storedSettings) {
           setReplyTemplate(storedSettings.replyTemplate ?? replyTemplate);
-          setRideSpeechTemplate(
-            storedSettings.rideSpeechTemplate ?? rideSpeechTemplate,
-          );
           setIncludeKeywords(storedSettings.includeKeywords ?? includeKeywords);
           setExcludeKeywords(storedSettings.excludeKeywords ?? excludeKeywords);
           setNotifyOnRide(storedSettings.notifyOnRide ?? notifyOnRide);
@@ -404,14 +400,11 @@ function App() {
           setFilterNotifications(
             storedSettings.filterNotifications ?? filterNotifications,
           );
-          setReadRideNotification(
-            storedSettings.readRideNotification ?? readRideNotification,
+          setAutoSkipSeconds(
+            storedSettings.autoSkipSeconds ??
+              storedSettings.notificationDuration ??
+              autoSkipSeconds,
           );
-          setNotificationDuration(
-            storedSettings.notificationDuration ?? notificationDuration,
-          );
-          setAutoSkipSeconds(storedSettings.autoSkipSeconds ?? autoSkipSeconds);
-          setReadSpeed(storedSettings.readSpeed ?? readSpeed);
           setNotificationFontSize(
             storedSettings.notificationFontSize ?? notificationFontSize,
           );
@@ -511,6 +504,23 @@ function App() {
   }, [messages]);
 
   useEffect(() => {
+    if (!authSession || tab !== 'messages' || messagesSubTab !== 'history') {
+      return;
+    }
+    loadRideHistory(rideHistoryPage);
+    // Reload only when opening history or changing page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authSession, messagesSubTab, rideHistoryPage, tab]);
+
+  useEffect(() => {
+    if (linked || engineReady || !(tab === 'watch' || tab === 'messages')) {
+      return;
+    }
+    const timer = setTimeout(() => sendCommand('engine:ping'), 600);
+    return () => clearTimeout(timer);
+  }, [engineReady, linked, tab]);
+
+  useEffect(() => {
     replyTemplateRef.current = replyTemplate;
   }, [replyTemplate]);
 
@@ -575,18 +585,9 @@ function App() {
       setTab('messages');
     }
     if (event.type === 'zalo:unlinked') {
-      setLinked(false);
-      setQrCode(null);
-      setQrImageUri(null);
-      setQrExpiresAt(null);
-      setQrGeneratedAt(null);
-      setGroups([]);
-      setMessages([]);
-      setZaloCredentials(null);
-      watchingIdsRef.current = new Set();
-      removeStored(STORAGE_KEYS.zaloCredentials).catch(() => {});
-      removeStored(STORAGE_KEYS.watchingIds).catch(() => {});
-      setQrStatus('Đã hủy liên kết Zalo.');
+      resetZaloLinkState('Đã hủy liên kết Zalo. Bấm Liên kết ngay để lấy QR mới.');
+      setEngineReady(true);
+      setTab('watch');
     }
     if (event.type === 'groups:list') {
       const nextGroups = ((payload.groups as ZaloGroup[]) || []).map(item => ({
@@ -645,7 +646,35 @@ function App() {
     }
   }
 
+  function resetZaloLinkState(status: string) {
+    setLinked(false);
+    setQrCode(null);
+    setQrImageUri(null);
+    setQrExpiresAt(null);
+    setQrGeneratedAt(null);
+    setGroups([]);
+    setMessages([]);
+    setRideHistory([]);
+    setZaloCredentials(null);
+    setZaloRestoreRequested(false);
+    setHandledMessageIds(new Set());
+    setPendingReplyIds(new Set());
+    setAutoSkipDeadlines({});
+    Object.values(autoSkipTimersRef.current).forEach(timer => clearTimeout(timer));
+    autoSkipTimersRef.current = {};
+    watchingIdsRef.current = new Set();
+    notifiedMessageIdsRef.current = new Set();
+    removeStored(STORAGE_KEYS.zaloCredentials).catch(() => {});
+    removeStored(STORAGE_KEYS.watchingIds).catch(() => {});
+    setQrStatus(status);
+  }
+
   function startLogin() {
+    if (!engineReady) {
+      sendCommand('engine:ping');
+      setQrStatus('Đang đánh thức Zalo engine...');
+      return;
+    }
     setQrCode(null);
     setQrImageUri(null);
     setQrExpiresAt(null);
@@ -725,6 +754,11 @@ function App() {
         return item.title.toLowerCase().includes(keyword);
       }),
     [groups, messageSearch],
+  );
+
+  const filteredWatchingGroups = useMemo(
+    () => filteredGroups.filter(item => item.isWatching),
+    [filteredGroups],
   );
 
   useEffect(() => {
@@ -810,13 +844,6 @@ function App() {
             notificationSoundName,
           );
         })
-        .then(() => {
-          if (!readRideNotification) return false;
-          return CanhMeNotifications.speak(
-            formatRideSpeech(rideSpeechTemplate, item),
-            readSpeed,
-          );
-        })
         .catch(error => {
           setQrStatus(
             `Không đẩy được thông báo: ${String(error?.message || error)}`,
@@ -830,9 +857,6 @@ function App() {
     notificationSoundType,
     notificationSoundName,
     dedupeNotifications,
-    readRideNotification,
-    rideSpeechTemplate,
-    readSpeed,
   ]);
 
   useEffect(() => {
@@ -855,6 +879,21 @@ function App() {
   function markMessageHandled(message: ZaloMessage, action: 'take' | 'skip') {
     clearAutoSkipTimer(message.id);
     if (action === 'take') {
+      setRideHistory(current => {
+        if (current.some(item => item.id === message.id)) return current;
+        return [message, ...current].slice(0, 300);
+      });
+      saveRideHistoryToBackend(message)
+        .then(() => {
+          if (messagesSubTab === 'history') {
+            loadRideHistory(rideHistoryPage);
+          }
+        })
+        .catch(error => {
+          setQrStatus(
+            `Không lưu được lịch sử nhận: ${String(error?.message || error)}`,
+          );
+        });
       setPendingReplyIds(current => {
         const next = new Set(current);
         next.add(message.id);
@@ -905,13 +944,12 @@ function App() {
     return 'Chuông mặc định của app';
   }
 
-  function cycleNotificationSoundType() {
-    setNotificationSoundType(current => {
-      if (current === 'default') return 'beep';
-      if (current === 'beep') return 'silent';
-      if (current === 'silent') return 'custom';
-      return 'default';
-    });
+  function selectNotificationSoundType(value: NotificationSoundType) {
+    setNotificationSoundType(value);
+    setSoundSelectVisible(false);
+    if (value !== 'custom') {
+      setNotificationSoundName('');
+    }
   }
 
   async function pickCustomNotificationSound() {
@@ -923,6 +961,7 @@ function App() {
       const sound = await CanhMeNotifications.pickNotificationSound();
       if (!sound?.fileName) return;
       setNotificationSoundType('custom');
+      setSoundSelectVisible(false);
       setNotificationSoundName(sound.fileName);
       setQrStatus(
         `Đã chọn âm báo: ${sound.label || sound.fileName}. iOS hỗ trợ .caf, .aiff, .wav dưới 30 giây.`,
@@ -946,7 +985,6 @@ function App() {
   function buildBackendSettingsPayload(settings: StoredSettings) {
     return {
       replyTemplate: settings.replyTemplate,
-      rideSpeechTemplate: settings.rideSpeechTemplate,
       includeKeywords: splitSettingKeywords(settings.includeKeywords),
       excludeKeywords: splitSettingKeywords(settings.excludeKeywords),
       notifyOnRide: settings.notifyOnRide,
@@ -957,10 +995,8 @@ function App() {
       showImagePreview: settings.showImagePreview,
       showVoiceMessage: settings.showVoiceMessage,
       filterNotifications: settings.filterNotifications,
-      readRideNotification: settings.readRideNotification,
-      notificationDuration: settings.notificationDuration,
+      notificationDuration: settings.autoSkipSeconds,
       autoSkipSeconds: settings.autoSkipSeconds,
-      readSpeed: settings.readSpeed,
       notificationFontSize: settings.notificationFontSize,
       tapToQuickReceive: settings.tapToQuickReceive,
       swipeToReply: settings.swipeToReply,
@@ -994,7 +1030,6 @@ function App() {
 
   function applyBackendSettings(settings: BackendSettings) {
     setReplyTemplate(settings.replyTemplate ?? replyTemplate);
-    setRideSpeechTemplate(settings.rideSpeechTemplate ?? rideSpeechTemplate);
     setIncludeKeywords(
       normalizeKeywords(settings.includeKeywords, includeKeywords),
     );
@@ -1016,14 +1051,9 @@ function App() {
       settings.dedupeNotifications ?? dedupeNotifications,
     );
     setFilterNotifications(settings.filterNotifications ?? filterNotifications);
-    setReadRideNotification(
-      settings.readRideNotification ?? readRideNotification,
+    setAutoSkipSeconds(
+      settings.autoSkipSeconds ?? settings.notificationDuration ?? autoSkipSeconds,
     );
-    setNotificationDuration(
-      settings.notificationDuration ?? notificationDuration,
-    );
-    setAutoSkipSeconds(settings.autoSkipSeconds ?? autoSkipSeconds);
-    setReadSpeed(settings.readSpeed ?? readSpeed);
     setNotificationFontSize(
       settings.notificationFontSize ?? notificationFontSize,
     );
@@ -1070,6 +1100,70 @@ function App() {
     lastSavedSettingsJsonRef.current = payloadJson;
     lastServerSettingsJsonRef.current = payloadJson;
     setSettingsSyncStatus('Đã lưu cài đặt.');
+  }
+
+  function mapRideHistoryItem(item: Record<string, unknown>): ZaloMessage {
+    return {
+      id: String(item.messageId || item._id || ''),
+      conversationId: String(item.conversationId || ''),
+      conversationTitle: String(item.conversationTitle || ''),
+      text: String(item.text || ''),
+      msgType: String(item.msgType || ''),
+      senderId: String(item.senderId || ''),
+      senderName: String(item.senderName || ''),
+      createdAt: new Date(String(item.messageCreatedAt || item.createdAt)).getTime(),
+    };
+  }
+
+  async function loadRideHistory(page = rideHistoryPage) {
+    if (!authSession) return;
+    setRideHistoryLoading(true);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/ride-history?page=${page}&limit=20`,
+        {headers: {Authorization: `Bearer ${authSession.accessToken}`}},
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message || 'Không tải được lịch sử nhận.');
+      }
+      const payload = data as RideHistoryPage & {
+        items: Array<Record<string, unknown>>;
+      };
+      setRideHistory(payload.items.map(mapRideHistoryItem));
+      setRideHistoryPage(payload.page);
+      setRideHistoryTotalPages(payload.totalPages);
+      setRideHistoryTotal(payload.total);
+    } catch (error) {
+      setQrStatus(String(error instanceof Error ? error.message : error));
+    } finally {
+      setRideHistoryLoading(false);
+    }
+  }
+
+  async function saveRideHistoryToBackend(message: ZaloMessage) {
+    if (!authSession) return;
+    const response = await fetch(`${API_BASE_URL}/ride-history`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${authSession.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        messageId: message.id,
+        conversationId: message.conversationId,
+        conversationTitle: message.conversationTitle,
+        senderName: message.senderName,
+        senderId: message.senderId,
+        text: message.text,
+        msgType: message.msgType,
+        createdAt: message.createdAt,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.message || 'Không lưu được lịch sử nhận.');
+    }
   }
 
   async function submitAuth() {
@@ -1125,20 +1219,18 @@ function App() {
 
   function logout() {
     setAuthSession(null);
-    setLinked(false);
-    setZaloCredentials(null);
-    setGroups([]);
-    setMessages([]);
-    setAutoSkipDeadlines({});
-    watchingIdsRef.current = new Set();
+    resetZaloLinkState('Chưa liên kết Zalo.');
     removeStored(STORAGE_KEYS.auth).catch(() => {});
-    removeStored(STORAGE_KEYS.zaloCredentials).catch(() => {});
-    removeStored(STORAGE_KEYS.watchingIds).catch(() => {});
     sendCommand('zalo:unlink');
+    setTimeout(() => sendCommand('engine:ping'), 250);
   }
 
   function unlinkZaloAccount() {
+    resetZaloLinkState('Đã hủy liên kết Zalo. Bấm Liên kết ngay để lấy QR mới.');
+    setEngineReady(true);
+    setTab('watch');
     sendCommand('zalo:unlink');
+    setTimeout(() => sendCommand('engine:ping'), 250);
   }
 
   if (!storageLoaded) {
@@ -1183,17 +1275,34 @@ function App() {
       <View style={styles.header}>
         <Text style={styles.title}>{getTabTitle(tab)}</Text>
         <View style={styles.headerRight}>
-          <Text style={styles.counter}>{watchedGroups.length}/{groups.length}</Text>
+          {tab === 'messages' ? (
+            <Pressable style={styles.headerAction} onPress={refreshGroups}>
+              <Text style={styles.headerActionText}>Làm mới</Text>
+            </Pressable>
+          ) : (
+            <Text style={styles.counter}>{watchedGroups.length}/{groups.length}</Text>
+          )}
         </View>
       </View>
 
-      <View style={styles.notice}>
-        <Text style={styles.noticeText}>
-          *Hãy luôn mở ứng dụng để không bỏ lỡ tin nhắn
-        </Text>
-      </View>
+      {tab === 'watch' ? (
+        <View style={styles.notice}>
+          <Text style={styles.noticeText}>
+            *Hãy luôn mở ứng dụng để không bỏ lỡ tin nhắn
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.content}>{renderContent()}</View>
+
+      <SoundSelectModal
+        visible={soundSelectVisible}
+        selected={notificationSoundType}
+        customFileName={notificationSoundName}
+        onSelect={selectNotificationSoundType}
+        onUpload={pickCustomNotificationSound}
+        onClose={() => setSoundSelectVisible(false)}
+      />
 
       <View style={styles.tabBar}>
         <TabButton label="Canh me" tab="watch" activeTab={tab} setTab={setTab} />
@@ -1262,7 +1371,6 @@ function App() {
               </>
             ) : (
               <Pressable
-                disabled={!engineReady}
                 style={[styles.primaryButton, !engineReady && styles.disabled]}
                 onPress={startLogin}>
                 <Text style={styles.primaryText}>
@@ -1319,28 +1427,64 @@ function App() {
     if (tab === 'messages') {
       return (
         <View style={styles.page}>
-          <View style={styles.rowBetween}>
-            <View>
-              <Text style={styles.pageTitle}>Danh sách nhóm</Text>
-              <Text style={styles.pageHint}>
-                Bật nhóm muốn đưa vào tab Canh me
-              </Text>
-            </View>
-            <Pressable onPress={refreshGroups}>
-              <Text style={styles.linkText}>Làm mới nhóm</Text>
-            </Pressable>
-          </View>
-          <View style={styles.searchBox}>
-            <Text style={styles.searchIcon}>⌕</Text>
-            <TextInput
-              value={messageSearch}
-              onChangeText={setMessageSearch}
-              placeholder="Tìm hội thoại hoặc tên nhóm"
-              placeholderTextColor="#777d8d"
-              style={styles.searchInput}
+          <View style={styles.messageSubTabs}>
+            <MessageSubTabButton
+              label="Tất cả"
+              value="all"
+              active={messagesSubTab}
+              onPress={setMessagesSubTab}
+            />
+            <MessageSubTabButton
+              label="Đang thông báo"
+              value="watching"
+              active={messagesSubTab}
+              onPress={setMessagesSubTab}
+            />
+            <MessageSubTabButton
+              label="Lịch sử nhận"
+              value="history"
+              active={messagesSubTab}
+              onPress={setMessagesSubTab}
             />
           </View>
-          <GroupList groups={filteredGroups} onToggle={toggleWatching} />
+          {messagesSubTab !== 'history' ? (
+            <View style={styles.searchBox}>
+              <Text style={styles.searchIcon}>⌕</Text>
+              <TextInput
+                value={messageSearch}
+                onChangeText={setMessageSearch}
+                placeholder="Tìm hội thoại hoặc tên nhóm"
+                placeholderTextColor="#777d8d"
+                style={styles.searchInput}
+              />
+            </View>
+          ) : null}
+          {messagesSubTab === 'history' ? (
+            <RideHistoryList
+              messages={rideHistory}
+              page={rideHistoryPage}
+              total={rideHistoryTotal}
+              totalPages={rideHistoryTotalPages}
+              loading={rideHistoryLoading}
+              onPrev={() =>
+                setRideHistoryPage(current => Math.max(1, current - 1))
+              }
+              onNext={() =>
+                setRideHistoryPage(current =>
+                  Math.min(rideHistoryTotalPages, current + 1),
+                )
+              }
+            />
+          ) : (
+            <GroupList
+              groups={
+                messagesSubTab === 'watching'
+                  ? filteredWatchingGroups
+                  : filteredGroups
+              }
+              onToggle={toggleWatching}
+            />
+          )}
         </View>
       );
     }
@@ -1348,7 +1492,6 @@ function App() {
     if (tab === 'notifications') {
       return (
         <View style={styles.page}>
-          <Text style={styles.pageTitle}>Lịch sử nhận</Text>
           <FlatList
             data={messages}
             keyExtractor={item => item.id}
@@ -1370,7 +1513,6 @@ function App() {
     if (tab === 'settings') {
       return (
         <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
-          <Text style={styles.pageTitle}>Cài đặt</Text>
           {settingsSyncStatus ? (
             <Text style={styles.settingsSyncStatus}>{settingsSyncStatus}</Text>
           ) : null}
@@ -1388,24 +1530,28 @@ function App() {
             <ValueSettingRow
               title="Chọn chuông"
               value={getNotificationSoundLabel(notificationSoundType)}
-              onPress={cycleNotificationSoundType}
+              onPress={() => setSoundSelectVisible(true)}
             />
             {notificationSoundType === 'custom' ? (
               <>
                 <Text style={styles.settingsDesc}>
                   Chọn file .caf, .aiff hoặc .wav dưới 30 giây để làm âm báo.
                 </Text>
-                <ValueSettingRow
-                  title="Chọn file âm thanh"
-                  value={notificationSoundName || 'Chưa chọn'}
+                <Pressable
+                  style={styles.uploadSoundButton}
                   onPress={pickCustomNotificationSound}
-                />
+                >
+                  <Text style={styles.uploadSoundButtonText}>
+                    Tải lên âm thanh
+                  </Text>
+                </Pressable>
                 <TextInput
                   value={notificationSoundName}
                   onChangeText={setNotificationSoundName}
-                  placeholder="ten-file.caf"
+                  editable={false}
+                  placeholder="Chưa chọn file âm thanh"
                   placeholderTextColor="#777d8d"
-                  style={styles.settingsInput}
+                  style={[styles.settingsInput, styles.soundFileInput]}
                 />
               </>
             ) : null}
@@ -1455,33 +1601,6 @@ function App() {
           </View>
 
           <View style={styles.settingsSection}>
-            <SettingSwitchRow
-              title="Đọc nội dung cuốc"
-              value={readRideNotification}
-              onValueChange={setReadRideNotification}
-            />
-            <Text style={styles.settingsDesc}>
-              Nội dung đọc khi có cuốc mới. Có thể dùng {'{group}'},{' '}
-              {'{message}'}, {'{sender}'}.
-            </Text>
-            <TextInput
-              value={rideSpeechTemplate}
-              onChangeText={setRideSpeechTemplate}
-              placeholder="{group}. {message}"
-              placeholderTextColor="#777d8d"
-              style={styles.settingsInput}
-              multiline
-            />
-            <Text style={styles.sliderLabel}>Tốc độ đọc</Text>
-            <DotSlider
-              value={readSpeed}
-              min={0.5}
-              max={2}
-              step={0.25}
-              label={`${readSpeed.toFixed(1)}x`}
-              onChange={setReadSpeed}
-            />
-            <View style={styles.settingDivider} />
             <Text style={styles.sliderLabel}>Cỡ chữ thông báo</Text>
             <DotSlider
               value={notificationFontSize}
@@ -1494,15 +1613,6 @@ function App() {
           </View>
 
           <View style={styles.settingsSection}>
-            <ValueSettingRow
-              title="Thời gian hiện thông báo"
-              value={`${notificationDuration}s`}
-              onPress={() =>
-                setNotificationDuration(current =>
-                  current >= 30 ? 5 : current + 5,
-                )
-              }
-            />
             <ValueSettingRow
               title="Không trả lời thì bỏ qua sau"
               value={`${autoSkipSeconds}s`}
@@ -1566,7 +1676,6 @@ function App() {
 
     return (
       <View style={styles.page}>
-        <Text style={styles.pageTitle}>Tài khoản</Text>
         <View style={styles.settingsSection}>
           <View style={styles.accountHeader}>
             <Text style={styles.accountName}>{activeSession.user.fullName}</Text>
@@ -1786,6 +1895,84 @@ function ValueSettingRow({
   );
 }
 
+function SoundSelectModal({
+  visible,
+  selected,
+  customFileName,
+  onSelect,
+  onUpload,
+  onClose,
+}: {
+  visible: boolean;
+  selected: NotificationSoundType;
+  customFileName: string;
+  onSelect: (value: NotificationSoundType) => void;
+  onUpload: () => void;
+  onClose: () => void;
+}) {
+  const options: Array<{
+    value: NotificationSoundType;
+    title: string;
+    desc: string;
+  }> = [
+    {
+      value: 'default',
+      title: 'Chuông mặc định của app',
+      desc: 'Dùng âm thanh đã lưu sẵn trong app.',
+    },
+    {value: 'beep', title: 'Bíp', desc: 'Âm bíp ngắn, dễ nhận biết.'},
+    {value: 'silent', title: 'Tắt âm', desc: 'Chỉ hiện thông báo, không phát chuông.'},
+    {
+      value: 'custom',
+      title: 'File âm thanh riêng',
+      desc: customFileName || 'Tải lên file .caf, .aiff hoặc .wav.',
+    },
+  ];
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}>
+      <Pressable style={styles.modalBackdrop} onPress={onClose}>
+        <Pressable
+          style={styles.soundSelectSheet}
+          onPress={event => event.stopPropagation()}>
+          <Text style={styles.soundSelectTitle}>Chọn chuông thông báo cuốc</Text>
+          <Text style={styles.soundSelectDesc}>
+            Chuông này chỉ dùng khi có cuốc mới.
+          </Text>
+          {options.map(option => {
+            const active = option.value === selected;
+            return (
+              <Pressable
+                key={option.value}
+                style={[
+                  styles.soundOption,
+                  active && styles.soundOptionActive,
+                ]}
+                onPress={() => onSelect(option.value)}>
+                <View style={styles.soundOptionTextWrap}>
+                  <Text style={styles.soundOptionTitle}>{option.title}</Text>
+                  <Text style={styles.soundOptionDesc}>{option.desc}</Text>
+                </View>
+                <Text style={styles.soundOptionCheck}>{active ? '✓' : ''}</Text>
+              </Pressable>
+            );
+          })}
+          <Pressable style={styles.uploadSoundButton} onPress={onUpload}>
+            <Text style={styles.uploadSoundButtonText}>Tải lên âm thanh</Text>
+          </Pressable>
+          <Pressable style={styles.soundCancelButton} onPress={onClose}>
+            <Text style={styles.soundCancelButtonText}>Đóng</Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
 function DotSlider({
   value,
   min,
@@ -1854,6 +2041,106 @@ function KeywordEditor({
         </Pressable>
       </View>
     </View>
+  );
+}
+
+function MessageSubTabButton({
+  label,
+  value,
+  active,
+  onPress,
+}: {
+  label: string;
+  value: MessagesSubTab;
+  active: MessagesSubTab;
+  onPress: (value: MessagesSubTab) => void;
+}) {
+  const isActive = value === active;
+  return (
+    <Pressable
+      style={[styles.messageSubTab, isActive && styles.messageSubTabActive]}
+      onPress={() => onPress(value)}>
+      <Text
+        style={[
+          styles.messageSubTabText,
+          isActive && styles.messageSubTabTextActive,
+        ]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+function RideHistoryList({
+  messages,
+  page,
+  total,
+  totalPages,
+  loading,
+  onPrev,
+  onNext,
+}: {
+  messages: ZaloMessage[];
+  page: number;
+  total: number;
+  totalPages: number;
+  loading: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+}) {
+  return (
+    <>
+      <View style={styles.historyPager}>
+        <Text style={styles.historyPagerText}>
+          {loading
+            ? 'Đang tải...'
+            : `Trang ${page}/${totalPages} · ${total} cuốc`}
+        </Text>
+        <View style={styles.historyPagerActions}>
+          <Pressable
+            disabled={page <= 1 || loading}
+            style={[
+              styles.historyPagerButton,
+              (page <= 1 || loading) && styles.historyPagerButtonDisabled,
+            ]}
+            onPress={onPrev}>
+            <Text style={styles.historyPagerButtonText}>Trước</Text>
+          </Pressable>
+          <Pressable
+            disabled={page >= totalPages || loading}
+            style={[
+              styles.historyPagerButton,
+              (page >= totalPages || loading) &&
+                styles.historyPagerButtonDisabled,
+            ]}
+            onPress={onNext}>
+            <Text style={styles.historyPagerButtonText}>Sau</Text>
+          </Pressable>
+        </View>
+      </View>
+      <FlatList
+        data={messages}
+        keyExtractor={item => item.id}
+        ListEmptyComponent={
+          <Text style={styles.empty}>Chưa có lịch sử nhận cuốc.</Text>
+        }
+        renderItem={({item}) => {
+          const date = new Date(item.createdAt);
+          return (
+            <View style={styles.messageCard}>
+              <Text style={styles.groupTitle}>{item.conversationTitle}</Text>
+              <Text style={styles.messageMeta}>
+                {Number.isNaN(date.getTime())
+                  ? ''
+                  : date.toLocaleString('vi-VN')}
+                {item.senderName ? ` · ${item.senderName}` : ''}
+              </Text>
+              <Text style={styles.messageText}>{item.text}</Text>
+            </View>
+          );
+        }}
+      />
+    </>
   );
 }
 
@@ -2531,6 +2818,17 @@ const styles = StyleSheet.create({
   },
   title: {fontSize: 34, fontWeight: '800', color: '#fff'},
   headerRight: {alignItems: 'flex-end', gap: 6},
+  headerAction: {
+    minHeight: 38,
+    borderRadius: 999,
+    backgroundColor: '#15314a',
+    borderWidth: 1,
+    borderColor: '#1fa2ff',
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerActionText: {color: '#1fa2ff', fontSize: 15, fontWeight: '900'},
   counter: {color: '#f6a623', fontSize: 16, fontWeight: '700'},
   listenBadge: {color: '#777', fontSize: 12, fontWeight: '700'},
   listenOn: {color: '#1fa2ff'},
@@ -2706,6 +3004,58 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     marginBottom: 14,
   },
+  messageSubTabs: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+    backgroundColor: '#17181d',
+    borderRadius: 16,
+    padding: 5,
+    borderWidth: 1,
+    borderColor: '#2c2f38',
+  },
+  messageSubTab: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  messageSubTabActive: {backgroundColor: '#1fa2ff'},
+  messageSubTabText: {
+    color: '#8f96a4',
+    fontSize: 13,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  messageSubTabTextActive: {color: '#fff'},
+  historyPager: {
+    minHeight: 54,
+    borderRadius: 16,
+    backgroundColor: '#17181d',
+    borderWidth: 1,
+    borderColor: '#2c2f38',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  historyPagerText: {color: '#d5d7dc', fontSize: 14, fontWeight: '800'},
+  historyPagerActions: {flexDirection: 'row', gap: 8},
+  historyPagerButton: {
+    minHeight: 34,
+    borderRadius: 12,
+    backgroundColor: '#1fa2ff',
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  historyPagerButtonDisabled: {opacity: 0.42},
+  historyPagerButtonText: {color: '#fff', fontSize: 13, fontWeight: '900'},
   searchIcon: {color: '#777d8d', fontSize: 24, marginRight: 8},
   searchInput: {flex: 1, color: '#fff', fontSize: 16, paddingVertical: 0},
   groupCard: {
@@ -2835,6 +3185,73 @@ const styles = StyleSheet.create({
   settingValue: {color: '#4397df', fontSize: 18},
   chevron: {color: '#e1e1e1', fontSize: 42, lineHeight: 42},
   settingDivider: {height: 1, backgroundColor: '#313137', marginHorizontal: 18},
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    justifyContent: 'flex-end',
+    padding: 16,
+  },
+  soundSelectSheet: {
+    backgroundColor: '#1c1c1f',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#343842',
+    padding: 18,
+    gap: 10,
+  },
+  soundSelectTitle: {
+    color: '#fff',
+    fontSize: 22,
+    fontWeight: '900',
+    marginBottom: 2,
+  },
+  soundSelectDesc: {color: '#9ba1ad', fontSize: 15, marginBottom: 8},
+  soundOption: {
+    minHeight: 68,
+    borderRadius: 16,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: '#2f333d',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  soundOptionActive: {
+    borderColor: '#1fa2ff',
+    backgroundColor: '#102235',
+  },
+  soundOptionTextWrap: {flex: 1, gap: 4},
+  soundOptionTitle: {color: '#f5f7fb', fontSize: 17, fontWeight: '900'},
+  soundOptionDesc: {color: '#8f96a4', fontSize: 13, lineHeight: 18},
+  soundOptionCheck: {
+    width: 30,
+    textAlign: 'center',
+    color: '#1fa2ff',
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  uploadSoundButton: {
+    minHeight: 54,
+    marginHorizontal: 18,
+    marginTop: 12,
+    marginBottom: 8,
+    borderRadius: 16,
+    backgroundColor: '#1fa2ff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  uploadSoundButtonText: {color: '#fff', fontSize: 17, fontWeight: '900'},
+  soundCancelButton: {
+    minHeight: 50,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#2a2d34',
+  },
+  soundCancelButtonText: {color: '#e3e3e8', fontSize: 16, fontWeight: '800'},
   sliderLabel: {color: '#e3e3e8', fontSize: 19, marginHorizontal: 18, marginTop: 14},
   dotSliderRow: {
     flexDirection: 'row',
@@ -2936,6 +3353,11 @@ const styles = StyleSheet.create({
   settingsInputInSection: {
     marginHorizontal: 18,
     marginBottom: 16,
+  },
+  soundFileInput: {
+    marginHorizontal: 18,
+    marginBottom: 14,
+    color: '#bfc5d2',
   },
   tabBar: {
     flexDirection: 'row',
