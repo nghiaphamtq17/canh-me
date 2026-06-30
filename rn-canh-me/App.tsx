@@ -1,10 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-  Animated,
-  Easing,
   FlatList,
-  Image,
-  Modal,
   NativeEventEmitter,
   NativeModules,
   Pressable,
@@ -12,18 +8,39 @@ import {
   ScrollView,
   StatusBar,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import nodejs from 'nodejs-mobile-react-native';
-import QRCode from 'react-native-qrcode-svg';
-import Svg, {Circle, Path, Rect} from 'react-native-svg';
 import {API_BASE_URL} from './src/apiConfig';
-
-type Tab = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
-type MessagesSubTab = 'all' | 'watching' | 'history';
+import {QR_EXPIRES_IN_SECONDS} from './src/constants';
+import {TabButton} from './src/components/AppNavigation';
+import {AuthScreen} from './src/components/AuthScreen';
+import {LinkAccountCard} from './src/components/LinkAccountCard';
+import {SplashScreen} from './src/components/SplashScreen';
+import {
+  DotSlider,
+  KeywordEditor,
+  SettingSwitchRow,
+  SoundSelectModal,
+  ValueSettingRow,
+} from './src/components/SettingsControls';
+import {
+  GroupList,
+  MessageSubTabButton,
+  RideHistoryList,
+  RideMessageCard,
+} from './src/components/MessageLists';
+import type {
+  AuthSession,
+  AuthUser,
+  MessagesSubTab,
+  NotificationSoundType,
+  Tab,
+  ZaloGroup,
+  ZaloMessage,
+} from './src/domain/types';
 
 type RideHistoryPage = {
   items: ZaloMessage[];
@@ -33,45 +50,10 @@ type RideHistoryPage = {
   totalPages: number;
 };
 
-type ZaloGroup = {
-  id: string;
-  title: string;
-  avatarUrl: string;
-  memberCount: number;
-  isWatching: boolean;
-};
-
-type ZaloMessage = {
-  id: string;
-  conversationId: string;
-  conversationTitle: string;
-  senderId?: string;
-  senderName?: string;
-  msgType?: string;
-  text: string;
-  createdAt: number;
-  quoteData?: Record<string, unknown>;
-};
-
 type EngineEvent = {
   type: string;
   payload?: Record<string, unknown>;
 };
-
-type AuthUser = {
-  id: string;
-  phone: string;
-  fullName: string;
-  subscriptionStatus: string;
-  subscriptionExpiresAt: string;
-};
-
-type AuthSession = {
-  accessToken: string;
-  user: AuthUser;
-};
-
-type NotificationSoundType = 'default' | 'beep' | 'silent' | 'custom';
 
 type StoredSettings = {
   replyTemplate: string;
@@ -136,19 +118,6 @@ const {CanhMeNotifications} = NativeModules as {
 };
 
 const SPLASH_MIN_DURATION_MS = 1800;
-const APP_TAGLINE = 'Phản hồi nhanh - nhận cuốc dễ dàng';
-const QR_EXPIRES_IN_SECONDS = 120;
-const QR_MIN_REFRESH_SECONDS = 10;
-const ATMOSPHERE_DOTS = [
-  {left: '8%', top: '16%', size: 5, opacity: 0.14},
-  {left: '19%', top: '76%', size: 3, opacity: 0.12},
-  {left: '28%', top: '28%', size: 4, opacity: 0.1},
-  {left: '39%', top: '88%', size: 6, opacity: 0.09},
-  {left: '54%', top: '19%', size: 3, opacity: 0.13},
-  {left: '68%', top: '70%', size: 4, opacity: 0.11},
-  {left: '79%', top: '34%', size: 6, opacity: 0.08},
-  {left: '91%', top: '83%', size: 3, opacity: 0.12},
-] as const;
 const STORAGE_KEYS = {
   auth: 'canh_me.auth_session',
   settings: 'canh_me.settings',
@@ -231,6 +200,7 @@ function App() {
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authPhone, setAuthPhone] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [authConfirmPassword, setAuthConfirmPassword] = useState('');
   const [authFullName, setAuthFullName] = useState('');
   const [authStatus, setAuthStatus] = useState('');
   const [settingsSyncStatus, setSettingsSyncStatus] = useState('');
@@ -1170,6 +1140,20 @@ function App() {
     setAuthLoading(true);
     setAuthStatus('');
     try {
+      if (!authPhone.trim()) {
+        throw new Error('Vui lòng nhập số điện thoại.');
+      }
+      if (!authPassword) {
+        throw new Error('Vui lòng nhập mật khẩu.');
+      }
+      if (authMode === 'register') {
+        if (!authFullName.trim()) {
+          throw new Error('Vui lòng nhập họ tên.');
+        }
+        if (authPassword !== authConfirmPassword) {
+          throw new Error('Mật khẩu nhập lại không khớp.');
+        }
+      }
       const endpoint = authMode === 'login' ? 'login' : 'register';
       const body =
         authMode === 'login'
@@ -1243,12 +1227,14 @@ function App() {
         mode={authMode}
         phone={authPhone}
         password={authPassword}
+        confirmPassword={authConfirmPassword}
         fullName={authFullName}
         loading={authLoading}
         status={authStatus}
         onModeChange={setAuthMode}
         onPhoneChange={setAuthPhone}
         onPasswordChange={setAuthPassword}
+        onConfirmPasswordChange={setAuthConfirmPassword}
         onFullNameChange={setAuthFullName}
         onSubmit={submitAuth}
       />
@@ -1337,50 +1323,22 @@ function App() {
   function renderContent() {
     if (!linked && (tab === 'watch' || tab === 'messages')) {
       return (
-        <View style={styles.linkCenter}>
-          <View style={styles.linkCard}>
-            <Text style={styles.cardTitle}>Liên kết tài khoản để tiếp tục</Text>
-            <Text style={styles.cardDesc}>
-              Kết nối tài khoản để có thể nhận cuốc một cách nhanh và hiệu quả
-              nhất.
-            </Text>
-            {qrCode ? (
-              <>
-                {qrImageUri ? (
-                  <Image source={{uri: qrImageUri}} style={styles.qr} />
-                ) : (
-                  <View style={styles.qr}>
-                    <QRCode value={qrCode} size={240} />
-                  </View>
-                )}
-                <QrExpiryCountdown
-                  expiresAt={qrExpiresAt}
-                  onExpired={() => {
-                    setQrCode(null);
-                    setQrImageUri(null);
-                    setQrExpiresAt(null);
-                    setQrGeneratedAt(null);
-                    setQrStatus('QR đã hết hạn. Bấm liên kết để lấy mã mới.');
-                  }}
-                />
-                <QrRefreshButton
-                  generatedAt={qrGeneratedAt}
-                  expiresAt={qrExpiresAt}
-                  onRefresh={startLogin}
-                />
-              </>
-            ) : (
-              <Pressable
-                style={[styles.primaryButton, !engineReady && styles.disabled]}
-                onPress={startLogin}>
-                <Text style={styles.primaryText}>
-                  {engineReady ? 'Liên kết ngay' : 'Đang khởi động...'}
-                </Text>
-              </Pressable>
-            )}
-            <Text style={styles.status}>{qrStatus}</Text>
-          </View>
-        </View>
+        <LinkAccountCard
+          qrCode={qrCode}
+          qrImageUri={qrImageUri}
+          qrExpiresAt={qrExpiresAt}
+          qrGeneratedAt={qrGeneratedAt}
+          qrStatus={qrStatus}
+          engineReady={engineReady}
+          onStartLogin={startLogin}
+          onExpired={() => {
+            setQrCode(null);
+            setQrImageUri(null);
+            setQrExpiresAt(null);
+            setQrGeneratedAt(null);
+            setQrStatus('QR đã hết hạn. Bấm liên kết để lấy mã mới.');
+          }}
+        />
       );
     }
 
@@ -1716,96 +1674,6 @@ function App() {
   }
 }
 
-function AuthScreen({
-  mode,
-  phone,
-  password,
-  fullName,
-  loading,
-  status,
-  onModeChange,
-  onPhoneChange,
-  onPasswordChange,
-  onFullNameChange,
-  onSubmit,
-}: {
-  mode: 'login' | 'register';
-  phone: string;
-  password: string;
-  fullName: string;
-  loading: boolean;
-  status: string;
-  onModeChange: (mode: 'login' | 'register') => void;
-  onPhoneChange: (value: string) => void;
-  onPasswordChange: (value: string) => void;
-  onFullNameChange: (value: string) => void;
-  onSubmit: () => void;
-}) {
-  return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" />
-      <View style={styles.authContainer}>
-        <Text style={styles.authTitle}>
-          {mode === 'login' ? 'Đăng nhập' : 'Đăng ký'}
-        </Text>
-        <Text style={styles.authDesc}>
-          Đăng nhập tài khoản Canh me trước khi liên kết Zalo và nhận cuốc.
-        </Text>
-
-        {mode === 'register' ? (
-          <TextInput
-            value={fullName}
-            onChangeText={onFullNameChange}
-            placeholder="Họ tên"
-            placeholderTextColor="#777d8d"
-            style={styles.authInput}
-          />
-        ) : null}
-        <TextInput
-          value={phone}
-          onChangeText={onPhoneChange}
-          placeholder="Số điện thoại"
-          placeholderTextColor="#777d8d"
-          keyboardType="phone-pad"
-          style={styles.authInput}
-        />
-        <TextInput
-          value={password}
-          onChangeText={onPasswordChange}
-          placeholder="Mật khẩu"
-          placeholderTextColor="#777d8d"
-          secureTextEntry
-          style={styles.authInput}
-        />
-
-        <Pressable
-          disabled={loading}
-          style={[styles.primaryButtonWide, loading && styles.disabled]}
-          onPress={onSubmit}>
-          <Text style={styles.primaryText}>
-            {loading
-              ? 'Đang xử lý...'
-              : mode === 'login'
-                ? 'Đăng nhập'
-                : 'Tạo tài khoản'}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => onModeChange(mode === 'login' ? 'register' : 'login')}>
-          <Text style={styles.authSwitch}>
-            {mode === 'login'
-              ? 'Chưa có tài khoản? Đăng ký'
-              : 'Đã có tài khoản? Đăng nhập'}
-          </Text>
-        </Pressable>
-
-        {status ? <Text style={styles.authStatus}>{status}</Text> : null}
-      </View>
-    </SafeAreaView>
-  );
-}
-
 function UpgradeExpiredScreen({
   user,
   loading,
@@ -1846,849 +1714,6 @@ function UpgradeExpiredScreen({
           <Text style={styles.dangerText}>Đăng xuất</Text>
         </Pressable>
         {status ? <Text style={styles.authStatus}>{status}</Text> : null}
-      </View>
-    </SafeAreaView>
-  );
-}
-
-function SettingSwitchRow({
-  title,
-  value,
-  onValueChange,
-  info = false,
-  titleStyle,
-}: {
-  title: string;
-  value: boolean;
-  onValueChange: (value: boolean) => void;
-  info?: boolean;
-  titleStyle?: object;
-}) {
-  return (
-    <View style={styles.settingRow}>
-      <View style={styles.settingTitleRow}>
-        <Text style={[styles.settingTitle, titleStyle]}>{title}</Text>
-        {info ? <Text style={styles.infoIcon}>i</Text> : null}
-      </View>
-      <Switch value={value} onValueChange={onValueChange} />
-    </View>
-  );
-}
-
-function ValueSettingRow({
-  title,
-  value,
-  onPress,
-}: {
-  title: string;
-  value: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable style={styles.settingRow} onPress={onPress}>
-      <Text style={styles.settingTitle}>{title}</Text>
-      <View style={styles.valueRow}>
-        <Text style={styles.settingValue}>{value}</Text>
-        <Text style={styles.chevron}>›</Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function SoundSelectModal({
-  visible,
-  selected,
-  customFileName,
-  onSelect,
-  onUpload,
-  onClose,
-}: {
-  visible: boolean;
-  selected: NotificationSoundType;
-  customFileName: string;
-  onSelect: (value: NotificationSoundType) => void;
-  onUpload: () => void;
-  onClose: () => void;
-}) {
-  const options: Array<{
-    value: NotificationSoundType;
-    title: string;
-    desc: string;
-  }> = [
-    {
-      value: 'default',
-      title: 'Chuông mặc định của app',
-      desc: 'Dùng âm thanh đã lưu sẵn trong app.',
-    },
-    {value: 'beep', title: 'Bíp', desc: 'Âm bíp ngắn, dễ nhận biết.'},
-    {value: 'silent', title: 'Tắt âm', desc: 'Chỉ hiện thông báo, không phát chuông.'},
-    {
-      value: 'custom',
-      title: 'File âm thanh riêng',
-      desc: customFileName || 'Tải lên file .caf, .aiff hoặc .wav.',
-    },
-  ];
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}>
-      <Pressable style={styles.modalBackdrop} onPress={onClose}>
-        <Pressable
-          style={styles.soundSelectSheet}
-          onPress={event => event.stopPropagation()}>
-          <Text style={styles.soundSelectTitle}>Chọn chuông thông báo cuốc</Text>
-          <Text style={styles.soundSelectDesc}>
-            Chuông này chỉ dùng khi có cuốc mới.
-          </Text>
-          {options.map(option => {
-            const active = option.value === selected;
-            return (
-              <Pressable
-                key={option.value}
-                style={[
-                  styles.soundOption,
-                  active && styles.soundOptionActive,
-                ]}
-                onPress={() => onSelect(option.value)}>
-                <View style={styles.soundOptionTextWrap}>
-                  <Text style={styles.soundOptionTitle}>{option.title}</Text>
-                  <Text style={styles.soundOptionDesc}>{option.desc}</Text>
-                </View>
-                <Text style={styles.soundOptionCheck}>{active ? '✓' : ''}</Text>
-              </Pressable>
-            );
-          })}
-          <Pressable style={styles.uploadSoundButton} onPress={onUpload}>
-            <Text style={styles.uploadSoundButtonText}>Tải lên âm thanh</Text>
-          </Pressable>
-          <Pressable style={styles.soundCancelButton} onPress={onClose}>
-            <Text style={styles.soundCancelButtonText}>Đóng</Text>
-          </Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
-}
-
-function DotSlider({
-  value,
-  min,
-  max,
-  step,
-  label,
-  onChange,
-}: {
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  label: string;
-  onChange: (value: number) => void;
-}) {
-  const count = Math.round((max - min) / step) + 1;
-  const activeIndex = Math.round((value - min) / step);
-  return (
-    <View style={styles.dotSliderRow}>
-      <View style={styles.dotTrack}>
-        {Array.from({length: count}).map((_, index) => (
-          <Pressable
-            key={index}
-            style={[
-              styles.dot,
-              index <= activeIndex && styles.dotActive,
-              index === activeIndex && styles.dotThumb,
-            ]}
-            onPress={() => onChange(Number((min + index * step).toFixed(2)))}
-          />
-        ))}
-      </View>
-      <Text style={styles.sliderValue}>{label}</Text>
-    </View>
-  );
-}
-
-function KeywordEditor({
-  value,
-  onChangeText,
-  placeholder,
-}: {
-  value: string;
-  onChangeText: (value: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <View style={styles.keywordEditor}>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor="#777d8d"
-        style={styles.keywordInput}
-        multiline
-      />
-      <View style={styles.keywordButtons}>
-        <Pressable style={styles.roundAction}>
-          <Text style={styles.roundActionText}>＋</Text>
-        </Pressable>
-        <Pressable style={styles.roundAction}>
-          <Text style={styles.roundActionText}>▣</Text>
-        </Pressable>
-        <Pressable style={styles.roundAction}>
-          <Text style={styles.roundActionText}>☷</Text>
-        </Pressable>
-      </View>
-    </View>
-  );
-}
-
-function MessageSubTabButton({
-  label,
-  value,
-  active,
-  onPress,
-}: {
-  label: string;
-  value: MessagesSubTab;
-  active: MessagesSubTab;
-  onPress: (value: MessagesSubTab) => void;
-}) {
-  const isActive = value === active;
-  return (
-    <Pressable
-      style={[styles.messageSubTab, isActive && styles.messageSubTabActive]}
-      onPress={() => onPress(value)}>
-      <Text
-        style={[
-          styles.messageSubTabText,
-          isActive && styles.messageSubTabTextActive,
-        ]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function RideHistoryList({
-  messages,
-  page,
-  total,
-  totalPages,
-  loading,
-  onPrev,
-  onNext,
-}: {
-  messages: ZaloMessage[];
-  page: number;
-  total: number;
-  totalPages: number;
-  loading: boolean;
-  onPrev: () => void;
-  onNext: () => void;
-}) {
-  return (
-    <>
-      <View style={styles.historyPager}>
-        <Text style={styles.historyPagerText}>
-          {loading
-            ? 'Đang tải...'
-            : `Trang ${page}/${totalPages} · ${total} cuốc`}
-        </Text>
-        <View style={styles.historyPagerActions}>
-          <Pressable
-            disabled={page <= 1 || loading}
-            style={[
-              styles.historyPagerButton,
-              (page <= 1 || loading) && styles.historyPagerButtonDisabled,
-            ]}
-            onPress={onPrev}>
-            <Text style={styles.historyPagerButtonText}>Trước</Text>
-          </Pressable>
-          <Pressable
-            disabled={page >= totalPages || loading}
-            style={[
-              styles.historyPagerButton,
-              (page >= totalPages || loading) &&
-                styles.historyPagerButtonDisabled,
-            ]}
-            onPress={onNext}>
-            <Text style={styles.historyPagerButtonText}>Sau</Text>
-          </Pressable>
-        </View>
-      </View>
-      <FlatList
-        data={messages}
-        keyExtractor={item => item.id}
-        ListEmptyComponent={
-          <Text style={styles.empty}>Chưa có lịch sử nhận cuốc.</Text>
-        }
-        renderItem={({item}) => {
-          const date = new Date(item.createdAt);
-          return (
-            <View style={styles.messageCard}>
-              <Text style={styles.groupTitle}>{item.conversationTitle}</Text>
-              <Text style={styles.messageMeta}>
-                {Number.isNaN(date.getTime())
-                  ? ''
-                  : date.toLocaleString('vi-VN')}
-                {item.senderName ? ` · ${item.senderName}` : ''}
-              </Text>
-              <Text style={styles.messageText}>{item.text}</Text>
-            </View>
-          );
-        }}
-      />
-    </>
-  );
-}
-
-function GroupList({
-  groups,
-  onToggle,
-}: {
-  groups: ZaloGroup[];
-  onToggle: (group: ZaloGroup, value: boolean) => void;
-}) {
-  return (
-    <FlatList
-      data={groups}
-      keyExtractor={item => item.id}
-      ListEmptyComponent={<Text style={styles.empty}>Chưa có dữ liệu nhóm.</Text>}
-      renderItem={({item}) => (
-        <View style={styles.groupCard}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{item.title[0] || 'Z'}</Text>
-          </View>
-          <View style={styles.groupInfo}>
-            <Text style={styles.groupTitle} numberOfLines={1}>
-              {item.title}
-            </Text>
-            <Text style={styles.groupMeta}>{item.memberCount} thành viên</Text>
-          </View>
-          <Switch
-            value={item.isWatching}
-            onValueChange={value => onToggle(item, value)}
-          />
-        </View>
-      )}
-    />
-  );
-}
-
-function RideMessageCard({
-  message,
-  replyText,
-  isSending,
-  autoSkipSeconds,
-  autoSkipDeadline,
-  onTake,
-  onSkip,
-}: {
-  message: ZaloMessage;
-  replyText: string;
-  isSending: boolean;
-  autoSkipSeconds: number;
-  autoSkipDeadline?: number;
-  onTake: () => void;
-  onSkip: () => void;
-}) {
-  return (
-    <View style={styles.rideCard}>
-      <View style={styles.rideHeader}>
-        <Text style={styles.rideMessage} numberOfLines={2}>
-          {message.text}
-        </Text>
-      </View>
-
-      <View style={styles.rideMetaRow}>
-        <Text style={styles.rideGroup} numberOfLines={1}>
-          Nhóm: {message.conversationTitle}
-        </Text>
-        <Text style={styles.rideSender} numberOfLines={1}>
-          {message.senderName || 'Zalo'}
-        </Text>
-      </View>
-
-      <View style={styles.rideActions}>
-        <Pressable
-          disabled={isSending}
-          style={[styles.takeButton, isSending && styles.disabled]}
-          onPress={onTake}>
-          <Text style={styles.takeText}>
-            {isSending ? 'Đang gửi...' : 'Nhận Cuốc'}
-          </Text>
-        </Pressable>
-        <Pressable style={styles.skipButton} onPress={onSkip}>
-          <Text style={styles.skipText}>Bỏ qua</Text>
-        </Pressable>
-      </View>
-      <AutoSkipCountdown
-        deadline={autoSkipDeadline}
-        totalSeconds={autoSkipSeconds}
-      />
-      <Text style={styles.replyPreview}>Trả lời: {replyText}</Text>
-    </View>
-  );
-}
-
-function AutoSkipCountdown({
-  deadline,
-  totalSeconds,
-}: {
-  deadline?: number;
-  totalSeconds: number;
-}) {
-  const progress = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    if (!deadline) {
-      progress.setValue(1);
-      return;
-    }
-
-    progress.setValue(
-      Math.max(
-        0,
-        Math.min(1, (deadline - Date.now()) / 1000 / Math.max(1, totalSeconds)),
-      ),
-    );
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: Math.max(0, deadline - Date.now()),
-      easing: Easing.linear,
-      useNativeDriver: false,
-    }).start();
-
-    return () => {
-      progress.stopAnimation();
-    };
-  }, [deadline, progress, totalSeconds]);
-
-  const width = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
-  });
-
-  return (
-    <View style={styles.autoSkipBox}>
-      <View style={styles.autoSkipTrack}>
-        <Animated.View style={[styles.autoSkipFill, {width}]} />
-      </View>
-    </View>
-  );
-}
-
-function QrExpiryCountdown({
-  expiresAt,
-  onExpired,
-}: {
-  expiresAt: number | null;
-  onExpired: () => void;
-}) {
-  const [remaining, setRemaining] = useState(QR_EXPIRES_IN_SECONDS);
-  const progress = useRef(new Animated.Value(1)).current;
-  const expiredRef = useRef(false);
-
-  useEffect(() => {
-    expiredRef.current = false;
-    if (!expiresAt) {
-      setRemaining(QR_EXPIRES_IN_SECONDS);
-      progress.setValue(1);
-      return;
-    }
-
-    const update = () => {
-      const next = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
-      setRemaining(next);
-      if (next <= 0 && !expiredRef.current) {
-        expiredRef.current = true;
-        onExpired();
-      }
-    };
-
-    update();
-    const interval = setInterval(update, 250);
-    progress.setValue(
-      Math.max(
-        0,
-        Math.min(1, (expiresAt - Date.now()) / 1000 / QR_EXPIRES_IN_SECONDS),
-      ),
-    );
-    Animated.timing(progress, {
-      toValue: 0,
-      duration: Math.max(0, expiresAt - Date.now()),
-      easing: Easing.linear,
-      useNativeDriver: false,
-    }).start();
-
-    return () => {
-      clearInterval(interval);
-      progress.stopAnimation();
-    };
-  }, [expiresAt, onExpired, progress]);
-
-  const minutes = Math.floor(remaining / 60);
-  const seconds = remaining % 60;
-  const width = progress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
-  });
-
-  return (
-    <View style={styles.qrExpiryBox}>
-      <View style={styles.qrExpiryRow}>
-        <Text style={styles.qrExpiryLabel}>QR hết hạn sau</Text>
-        <Text style={styles.qrExpiryTime}>
-          {String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}
-        </Text>
-      </View>
-      <View style={styles.qrExpiryTrack}>
-        <Animated.View style={[styles.qrExpiryFill, {width}]} />
-      </View>
-    </View>
-  );
-}
-
-function QrRefreshButton({
-  generatedAt,
-  expiresAt,
-  onRefresh,
-}: {
-  generatedAt: number | null;
-  expiresAt: number | null;
-  onRefresh: () => void;
-}) {
-  const [now, setNow] = useState(Date.now());
-
-  useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(interval);
-  }, []);
-
-  const canRefresh =
-    !generatedAt ||
-    (expiresAt !== null && now >= expiresAt) ||
-    now - generatedAt >= QR_MIN_REFRESH_SECONDS * 1000;
-  const waitSeconds = generatedAt
-    ? Math.max(
-        0,
-        Math.ceil((QR_MIN_REFRESH_SECONDS * 1000 - (now - generatedAt)) / 1000),
-      )
-    : 0;
-
-  return (
-    <Pressable
-      disabled={!canRefresh}
-      style={[styles.secondaryButton, !canRefresh && styles.secondaryDisabled]}
-      onPress={onRefresh}>
-      <Text style={[styles.secondaryText, !canRefresh && styles.secondaryTextDisabled]}>
-        {canRefresh ? 'Tải lại QR' : `Có thể tải lại sau ${waitSeconds}s`}
-      </Text>
-    </Pressable>
-  );
-}
-
-function TabButton({
-  label,
-  tab,
-  activeTab,
-  setTab,
-}: {
-  label: string;
-  tab: Tab;
-  activeTab: Tab;
-  setTab: (tab: Tab) => void;
-}) {
-  const active = tab === activeTab;
-  return (
-    <Pressable style={styles.tabButton} onPress={() => setTab(tab)}>
-      <ApkIcon tab={tab} color={active ? '#1973CE' : '#565D6D'} size={28} />
-      <Text style={[styles.tabText, active && styles.tabTextActive]}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-function ApkIcon({tab, color, size}: {tab: Tab; color: string; size: number}) {
-  if (tab === 'watch') {
-    return (
-      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-        <Path
-          d="M2.539 11.16 12 3.42l9.46 7.74"
-          stroke={color}
-          strokeWidth={2.064}
-          strokeMiterlimit={10}
-        />
-        <Path
-          d="M10.277 21.44v-5.16h3.44v5.16"
-          stroke={color}
-          strokeWidth={2.064}
-          strokeMiterlimit={10}
-        />
-        <Path
-          d="M5.117 12.84v6.88c0 .95.77 1.72 1.72 1.72h10.32c.95 0 1.72-.77 1.72-1.72v-6.88"
-          stroke={color}
-          strokeWidth={2.064}
-          strokeMiterlimit={10}
-          strokeLinecap="round"
-        />
-      </Svg>
-    );
-  }
-  if (tab === 'messages') {
-    return (
-      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-        <Path
-          d="M11.98 18.483c.797.243 1.667.377 2.58.377.508 0 1-.044 1.476-.122l3.684 1.842v-3.474c1.068-.91 1.72-2.099 1.72-3.406 0-.293-.032-.58-.096-.86"
-          stroke={color}
-          strokeWidth={2.064}
-          strokeMiterlimit={10}
-          strokeLinecap="round"
-        />
-        <Path
-          d="M11.139 2.55c-4.75 0-8.6 3.08-8.6 6.88 0 1.545.645 2.967 1.72 4.115v4.485l4.156-2.078c.857.229 1.771.358 2.724.358 4.75 0 8.6-3.08 8.6-6.88 0-3.8-3.85-6.88-8.6-6.88Z"
-          stroke={color}
-          strokeWidth={2.064}
-          strokeMiterlimit={10}
-          strokeLinecap="round"
-        />
-      </Svg>
-    );
-  }
-  if (tab === 'settings') {
-    return (
-      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-        <Path
-          d="M12.002 14.58A2.58 2.58 0 1 0 12.002 9.42a2.58 2.58 0 0 0 0 5.16Z"
-          stroke={color}
-          strokeWidth={2.064}
-          strokeMiterlimit={10}
-          strokeLinecap="square"
-        />
-        <Path
-          d="M18.882 12a6.9 6.9 0 0 0-.162-1.473l2.334-1.767-1.72-2.98-2.703 1.141a6.89 6.89 0 0 0-2.546-1.478l-.363-2.903h-3.44l-.363 2.903A6.89 6.89 0 0 0 7.372 6.92L4.669 5.78l-1.72 2.98 2.334 1.767a6.885 6.885 0 0 0 0 2.946L2.949 15.24l1.72 2.98 2.703-1.141a6.89 6.89 0 0 0 2.547 1.478l.363 2.903h3.44l.363-2.903a6.89 6.89 0 0 0 2.546-1.478l2.703 1.141 1.72-2.98-2.334-1.767c.107-.484.161-.978.162-1.473Z"
-          stroke={color}
-          strokeWidth={2.064}
-          strokeMiterlimit={10}
-          strokeLinecap="round"
-        />
-      </Svg>
-    );
-  }
-  if (tab === 'notifications') {
-    return (
-      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-        <Path
-          d="M18.022 12.86v-4.3a6.02 6.02 0 1 0-12.04 0v4.3c-.026 2.124-.62 4.203-1.72 6.02h15.48c-1.1-1.817-1.695-3.896-1.72-6.02Z"
-          stroke={color}
-          strokeWidth={2.064}
-          strokeMiterlimit={10}
-          strokeLinecap="round"
-        />
-        <Path
-          d="M9.57 20.57c.367 1.028 1.34 1.714 2.431 1.714s2.064-.686 2.43-1.714H9.57Z"
-          fill={color}
-        />
-      </Svg>
-    );
-  }
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M17.991 19.291c-.116-2.054-1.287-2.705-3-3.276-1.31-.437-1.67-1.811-1.768-2.54"
-        stroke={color}
-        strokeWidth={2.064}
-        strokeMiterlimit={10}
-        strokeLinecap="round"
-      />
-      <Path
-        d="M10.766 13.474c-.097.726-.451 2.102-1.768 2.54-1.713.572-2.886 1.222-3.002 3.276"
-        stroke={color}
-        strokeWidth={2.064}
-        strokeMiterlimit={10}
-        strokeLinecap="round"
-      />
-      <Path
-        d="M11.999 13.73a3.44 3.44 0 0 1-3.44-3.44v-.86a3.44 3.44 0 1 1 6.88 0v.86a3.44 3.44 0 0 1-3.44 3.44Z"
-        stroke={color}
-        strokeWidth={2.064}
-        strokeMiterlimit={10}
-        strokeLinecap="round"
-      />
-      <Circle
-        cx={11.999}
-        cy={12}
-        r={9.46}
-        stroke={color}
-        strokeWidth={2.064}
-      />
-    </Svg>
-  );
-}
-
-function ZCanhLogo({size = 96}: {size?: number}) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 200 200" fill="none">
-      <Rect width="200" height="200" rx="48" fill="#0052ff" />
-      <Path
-        d="M60 60H140L100 100L140 100L60 140L100 100L60 100L100 60Z"
-        fill="white"
-        fillOpacity={0.1}
-      />
-      <Path
-        d="M65 65H135L85 115H135L65 135L115 85H65L65 65Z"
-        fill="white"
-        stroke="white"
-        strokeWidth={4}
-        strokeLinejoin="round"
-      />
-      <Circle
-        cx="100"
-        cy="100"
-        r="70"
-        stroke="white"
-        strokeWidth={2}
-        strokeDasharray="8 8"
-        opacity={0.3}
-      />
-    </Svg>
-  );
-}
-
-function SplashScreen() {
-  const progress = useRef(new Animated.Value(0)).current;
-  const logoMotion = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const progressAnimation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(progress, {
-          toValue: 1,
-          duration: 3000,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: false,
-        }),
-        Animated.timing(progress, {
-          toValue: 0,
-          duration: 0,
-          useNativeDriver: false,
-        }),
-      ]),
-    );
-    const logoAnimation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(logoMotion, {
-          toValue: 1,
-          duration: 1800,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(logoMotion, {
-          toValue: 0,
-          duration: 1800,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
-    progressAnimation.start();
-    logoAnimation.start();
-    return () => {
-      progressAnimation.stop();
-      logoAnimation.stop();
-    };
-  }, [logoMotion, progress]);
-
-  const width = progress.interpolate({
-    inputRange: [0, 0.2, 0.5, 0.8, 1],
-    outputRange: ['0%', '15%', '45%', '75%', '100%'],
-  });
-  const logoScale = logoMotion.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [0.96, 1.04, 0.96],
-  });
-  const glowScale = logoMotion.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [0.9, 1.18, 0.9],
-  });
-  const floatUp = logoMotion.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [8, -10, 8],
-  });
-  const floatDown = logoMotion.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [-6, 10, -6],
-  });
-  const floatOpacity = logoMotion.interpolate({
-    inputRange: [0, 0.5, 1],
-    outputRange: [0.25, 0.7, 0.25],
-  });
-
-  return (
-    <SafeAreaView style={styles.splashRoot}>
-      <StatusBar barStyle="dark-content" />
-      <View style={styles.splashAtmosphere} pointerEvents="none">
-        {ATMOSPHERE_DOTS.map((dot, index) => (
-          <View
-            key={index}
-            style={[
-              styles.splashDot,
-              {
-                left: dot.left,
-                top: dot.top,
-                width: dot.size,
-                height: dot.size,
-                borderRadius: dot.size / 2,
-                opacity: dot.opacity,
-              },
-            ]}
-          />
-        ))}
-      </View>
-
-      <View style={styles.splashTopSpacer} />
-      <View style={styles.splashCenter}>
-        <View style={styles.splashLogoWrap}>
-          <Animated.View
-            style={[
-              styles.splashLogoGlow,
-              {transform: [{scale: glowScale}], opacity: floatOpacity},
-            ]}
-          />
-          <Animated.View
-            style={[
-              styles.splashCenterParticle,
-              styles.splashCenterParticleLeft,
-              {opacity: floatOpacity, transform: [{translateY: floatUp}]},
-            ]}
-          />
-          <Animated.View
-            style={[
-              styles.splashCenterParticle,
-              styles.splashCenterParticleRight,
-              {opacity: floatOpacity, transform: [{translateY: floatDown}]},
-            ]}
-          />
-          <Animated.View style={{transform: [{scale: logoScale}]}}>
-            <ZCanhLogo size={96} />
-          </Animated.View>
-        </View>
-        <Text style={styles.splashTitle}>ZCanh</Text>
-        <Text style={styles.splashStatus}>Đang khôi phục phiên đã lưu...</Text>
-        <View style={styles.splashProgressTrack}>
-          <Animated.View style={[styles.splashProgressFill, {width}]} />
-        </View>
-      </View>
-
-      <View style={styles.splashFooter}>
-        <Text style={styles.splashTagline}>{APP_TAGLINE}</Text>
-        <View style={styles.splashVersionRow}>
-          <View style={styles.splashVersionDot} />
-          <Text style={styles.splashVersion}>v1.0.4</Text>
-        </View>
       </View>
     </SafeAreaView>
   );

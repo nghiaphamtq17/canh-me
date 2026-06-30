@@ -3,9 +3,6 @@ const rnBridge = require('rn-bridge');
 const http = require('node:http');
 const https = require('node:https');
 const zlib = require('node:zlib');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const {Buffer} = require('node:buffer');
 
 const USER_AGENT =
@@ -171,12 +168,11 @@ function mobileFetch(url, options = {}) {
   });
 }
 
-function saveQrImage(code, image) {
-  const base64 = String(image || '').replace(/^data:image\/png;base64,/, '');
-  const safeCode = String(code || 'qr').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const filePath = path.join(os.tmpdir(), `zalo-login-${safeCode}.png`);
-  fs.writeFileSync(filePath, Buffer.from(base64, 'base64'));
-  return `file://${filePath}`;
+function normalizeQrImageUri(image) {
+  const value = String(image || '');
+  if (!value) return '';
+  if (value.startsWith('data:image/')) return value;
+  return `data:image/png;base64,${value.replace(/^data:image\/png;base64,/, '')}`;
 }
 
 function getGroupTitle(threadId) {
@@ -304,7 +300,7 @@ async function loginQr() {
     event => {
       if (event.type === LoginQRCallbackEventType.QRCodeGenerated) {
         if (sessionId !== loginSessionId) return;
-        const imageFileUri = saveQrImage(event.data.code, event.data.image);
+        const imageFileUri = normalizeQrImageUri(event.data.image);
         loginState.qr = {
           code: event.data.code,
           imageFileUri,
