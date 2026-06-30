@@ -10,6 +10,7 @@ import {
 type SubscriptionSnapshot = {
   subscriptionStatus?: string;
   subscriptionExpiresAt?: Date | string;
+  subscriptionPlanName?: string;
 };
 
 @Injectable()
@@ -59,6 +60,7 @@ export class SubscriptionLogsService {
       subscriptionExpiresAt: input.subscriptionExpiresAt
         ? new Date(input.subscriptionExpiresAt)
         : undefined,
+      subscriptionPlanName: input.subscriptionPlanName,
     };
   }
 }

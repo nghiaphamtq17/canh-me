@@ -84,6 +84,12 @@ export class AuthService {
     fullName: string;
     subscriptionStatus: string;
     subscriptionExpiresAt: Date;
+    subscriptionPlanId?: string;
+    subscriptionPlanName?: string;
+    subscriptionPlanNotificationsEnabled?: boolean;
+    subscriptionPlanMode?: string;
+    subscriptionUsageLimit?: number;
+    subscriptionResetPeriod?: string;
   }) {
     const userId = user.id || String(user._id);
     const token = this.jwtService.sign({sub: userId, phone: user.phone});
@@ -97,6 +103,13 @@ export class AuthService {
         fullName: user.fullName,
         subscriptionStatus: user.subscriptionStatus,
         subscriptionExpiresAt: user.subscriptionExpiresAt,
+        subscriptionPlanId: user.subscriptionPlanId || '',
+        subscriptionPlanName: user.subscriptionPlanName || '',
+        subscriptionPlanNotificationsEnabled:
+          user.subscriptionPlanNotificationsEnabled ?? true,
+        subscriptionPlanMode: user.subscriptionPlanMode || 'full',
+        subscriptionUsageLimit: user.subscriptionUsageLimit || 0,
+        subscriptionResetPeriod: user.subscriptionResetPeriod || 'none',
       },
     };
   }

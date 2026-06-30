@@ -3,6 +3,7 @@ import {MongooseModule} from '@nestjs/mongoose';
 import {SettingsModule} from '../settings/settings.module';
 import {UserSettings, UserSettingsSchema} from '../settings/user-settings.schema';
 import {SubscriptionLogsModule} from '../subscription-logs/subscription-logs.module';
+import {SubscriptionPlansModule} from '../subscription-plans/subscription-plans.module';
 import {User, UserSchema} from '../users/user.schema';
 import {ZaloGroup, ZaloGroupSchema} from '../zalo-groups/zalo-group.schema';
 import {AdminController} from './admin.controller';
@@ -12,6 +13,7 @@ import {AdminService} from './admin.service';
   imports: [
     SettingsModule,
     SubscriptionLogsModule,
+    SubscriptionPlansModule,
     MongooseModule.forFeature([
       {name: User.name, schema: UserSchema},
       {name: UserSettings.name, schema: UserSettingsSchema},

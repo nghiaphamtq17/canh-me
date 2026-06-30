@@ -1,6 +1,14 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   FlatList,
+  Image,
+  Linking,
   NativeEventEmitter,
   NativeModules,
   Pressable,
@@ -13,12 +21,12 @@ import {
   View,
 } from 'react-native';
 import nodejs from 'nodejs-mobile-react-native';
-import {API_BASE_URL} from './src/apiConfig';
-import {QR_EXPIRES_IN_SECONDS} from './src/constants';
-import {TabButton} from './src/components/AppNavigation';
-import {AuthScreen} from './src/components/AuthScreen';
-import {LinkAccountCard} from './src/components/LinkAccountCard';
-import {SplashScreen} from './src/components/SplashScreen';
+import { API_BASE_URL } from './src/apiConfig';
+import { QR_EXPIRES_IN_SECONDS } from './src/constants';
+import { TabButton } from './src/components/AppNavigation';
+import { AuthScreen } from './src/components/AuthScreen';
+import { LinkAccountCard } from './src/components/LinkAccountCard';
+import { SplashScreen } from './src/components/SplashScreen';
 import {
   DotSlider,
   KeywordEditor,
@@ -37,6 +45,7 @@ import type {
   AuthUser,
   MessagesSubTab,
   NotificationSoundType,
+  SubscriptionPlan,
   Tab,
   ZaloGroup,
   ZaloMessage,
@@ -113,7 +122,7 @@ type NotificationBridge = {
   remove: (key: string) => Promise<boolean>;
 };
 
-const {CanhMeNotifications} = NativeModules as {
+const { CanhMeNotifications } = NativeModules as {
   CanhMeNotifications?: NotificationBridge;
 };
 
@@ -129,7 +138,7 @@ let commandSeq = 0;
 
 function sendCommand(type: string, payload: Record<string, unknown> = {}) {
   commandSeq += 1;
-  nodejs.channel.send(JSON.stringify({id: commandSeq, type, payload}));
+  nodejs.channel.send(JSON.stringify({ id: commandSeq, type, payload }));
 }
 
 function splitKeywords(raw: string) {
@@ -152,6 +161,12 @@ function isRideMessage(
     normalized.includes(keyword),
   );
   return matchesInclude && !matchesExclude;
+}
+
+function getFilterText(item: ZaloMessage) {
+  return [item.conversationTitle, item.senderName, item.text]
+    .filter(Boolean)
+    .join(' ');
 }
 
 function isSubscriptionExpired(user: AuthUser) {
@@ -205,6 +220,10 @@ function App() {
   const [authStatus, setAuthStatus] = useState('');
   const [settingsSyncStatus, setSettingsSyncStatus] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
+  const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [plansLoading, setPlansLoading] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState('');
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [tab, setTab] = useState<Tab>('watch');
   const [engineReady, setEngineReady] = useState(false);
   const [qrCode, setQrCode] = useState<string | null>(null);
@@ -229,15 +248,17 @@ function App() {
   const [autoSkipDeadlines, setAutoSkipDeadlines] = useState<
     Record<string, number>
   >({});
-  const [replyTemplate, setReplyTemplate] = useState('Em nhận cuốc ạ');
+  const [replyTemplate, setReplyTemplate] = useState('Em xác nhận ạ');
   const [includeKeywords, setIncludeKeywords] = useState(
-    'cuốc, đón, trả, đi, sân bay, bến xe, km, 250k, 300k, kcn, bệnh viện, bv',
+    'tin, đón, trả, đi, sân bay, bến xe, km, 250k, 300k, kcn, bệnh viện, bv',
   );
   const [excludeKeywords, setExcludeKeywords] = useState(
     'hủy, huỷ, đã nhận, full, xong',
   );
   const [messageSearch, setMessageSearch] = useState('');
   const [messagesSubTab, setMessagesSubTab] = useState<MessagesSubTab>('all');
+  const [showWatchingNotificationsOnly, setShowWatchingNotificationsOnly] =
+    useState(false);
   const [notifyOnRide, setNotifyOnRide] = useState(true);
   const [playRideSound, setPlayRideSound] = useState(true);
   const [notificationSoundType, setNotificationSoundType] =
@@ -256,15 +277,16 @@ function App() {
     'Bên trái',
   );
   const [autoAccept, setAutoAccept] = useState(false);
+  const [autoReplyExpanded, setAutoReplyExpanded] = useState(false);
   const [zaloCredentials, setZaloCredentials] = useState<Record<
     string,
     unknown
   > | null>(null);
   const watchingIdsRef = useRef<Set<string>>(new Set());
   const notifiedMessageIdsRef = useRef<Set<string>>(new Set());
-  const autoSkipTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>(
-    {},
-  );
+  const autoSkipTimersRef = useRef<
+    Record<string, ReturnType<typeof setTimeout>>
+  >({});
   const messagesRef = useRef<ZaloMessage[]>([]);
   const replyTemplateRef = useRef(replyTemplate);
   const syncedSettingsTokenRef = useRef<string | null>(null);
@@ -420,6 +442,15 @@ function App() {
   }, [authSession, storageLoaded]);
 
   useEffect(() => {
+    if (!authSession) return;
+    loadSubscriptionPlans();
+  }, [authSession]);
+
+  useEffect(() => {
+    setPaymentConfirmed(false);
+  }, [selectedPlanId]);
+
+  useEffect(() => {
     if (!storageLoaded) return;
     saveJson(STORAGE_KEYS.settings, currentSettings).catch(() => {});
   }, [currentSettings, storageLoaded]);
@@ -439,13 +470,15 @@ function App() {
     }
     setSettingsSyncStatus('Đang lưu cài đặt...');
     settingsSaveTimerRef.current = setTimeout(() => {
-      saveSettingsToBackend(authSession.accessToken, payload, payloadJson).catch(
-        error => {
-          setSettingsSyncStatus(
-            String(error instanceof Error ? error.message : error),
-          );
-        },
-      );
+      saveSettingsToBackend(
+        authSession.accessToken,
+        payload,
+        payloadJson,
+      ).catch(error => {
+        setSettingsSyncStatus(
+          String(error instanceof Error ? error.message : error),
+        );
+      });
     }, 800);
     return () => {
       if (settingsSaveTimerRef.current) {
@@ -503,7 +536,7 @@ function App() {
     );
     const sub = emitter.addListener(
       'notificationAction',
-      (event: {action?: string; messageId?: string}) => {
+      (event: { action?: string; messageId?: string }) => {
         const message = messagesRef.current.find(
           item => item.id === event.messageId,
         );
@@ -555,7 +588,9 @@ function App() {
       setTab('messages');
     }
     if (event.type === 'zalo:unlinked') {
-      resetZaloLinkState('Đã hủy liên kết Zalo. Bấm Liên kết ngay để lấy QR mới.');
+      resetZaloLinkState(
+        'Đã hủy liên kết Zalo. Bấm Liên kết ngay để lấy QR mới.',
+      );
       setEngineReady(true);
       setTab('watch');
     }
@@ -574,7 +609,7 @@ function App() {
       console.log('Zalo engine', payload);
     }
     if (event.type === 'engine:fatal') {
-      const error = payload.error as {message?: string} | undefined;
+      const error = payload.error as { message?: string } | undefined;
       setQrStatus(error?.message || 'Zalo engine fatal.');
     }
     if (event.type === 'message:new') {
@@ -594,10 +629,10 @@ function App() {
         next.add(messageId);
         return next;
       });
-      setQrStatus('Đã gửi trả lời nhận cuốc.');
+      setQrStatus('Đã gửi phản hồi xác nhận.');
     }
     if (event.type === 'command:error') {
-      const error = payload.error as {message?: string} | undefined;
+      const error = payload.error as { message?: string } | undefined;
       setQrStatus(error?.message || 'Zalo engine lỗi.');
       if (payload.type === 'zalo:restore') {
         setLinked(false);
@@ -630,7 +665,9 @@ function App() {
     setHandledMessageIds(new Set());
     setPendingReplyIds(new Set());
     setAutoSkipDeadlines({});
-    Object.values(autoSkipTimersRef.current).forEach(timer => clearTimeout(timer));
+    Object.values(autoSkipTimersRef.current).forEach(timer =>
+      clearTimeout(timer),
+    );
     autoSkipTimersRef.current = {};
     watchingIdsRef.current = new Set();
     notifiedMessageIdsRef.current = new Set();
@@ -669,7 +706,7 @@ function App() {
     saveJson(STORAGE_KEYS.watchingIds, Array.from(next)).catch(() => {});
     setGroups(current =>
       current.map(item =>
-        item.id === group.id ? {...item, isWatching: value} : item,
+        item.id === group.id ? { ...item, isWatching: value } : item,
       ),
     );
   }
@@ -700,7 +737,11 @@ function App() {
           watchedIds.has(item.conversationId) &&
           !handledMessageIds.has(item.id) &&
           (!filterNotifications ||
-            isRideMessage(item.text, includeKeywordList, excludeKeywordList)) &&
+            isRideMessage(
+              getFilterText(item),
+              includeKeywordList,
+              excludeKeywordList,
+            )) &&
           (showImagePreview || item.msgType !== 'chat.photo') &&
           (showVoiceMessage || item.msgType !== 'chat.voice'),
       ),
@@ -730,6 +771,24 @@ function App() {
     () => filteredGroups.filter(item => item.isWatching),
     [filteredGroups],
   );
+  const activeNotificationCount = useMemo(() => {
+    const now = Date.now();
+    return Object.values(autoSkipDeadlines).filter(deadline => deadline > now)
+      .length;
+  }, [autoSkipDeadlines]);
+
+  const selectedPlan = useMemo(
+    () => plans.find(plan => plan._id === selectedPlanId) || null,
+    [plans, selectedPlanId],
+  );
+
+  const notificationMessages = useMemo(
+    () =>
+      showWatchingNotificationsOnly
+        ? messages.filter(item => watchedIds.has(item.conversationId))
+        : messages,
+    [messages, showWatchingNotificationsOnly, watchedIds],
+  );
 
   useEffect(() => {
     if (
@@ -753,7 +812,7 @@ function App() {
     }
     setAutoSkipDeadlines(current => {
       if (!current[messageId]) return current;
-      const next = {...current};
+      const next = { ...current };
       delete next[messageId];
       return next;
     });
@@ -780,7 +839,7 @@ function App() {
         });
         setAutoSkipDeadlines(current => {
           if (!current[message.id]) return current;
-          const next = {...current};
+          const next = { ...current };
           delete next[message.id];
           return next;
         });
@@ -791,7 +850,13 @@ function App() {
   );
 
   useEffect(() => {
-    if (!notifyOnRide || !CanhMeNotifications) return;
+    if (
+      !notifyOnRide ||
+      !CanhMeNotifications ||
+      authSession?.user.subscriptionPlanNotificationsEnabled === false
+    ) {
+      return;
+    }
     for (const item of watchFeed) {
       if (dedupeNotifications && notifiedMessageIdsRef.current.has(item.id)) {
         continue;
@@ -827,6 +892,7 @@ function App() {
     notificationSoundType,
     notificationSoundName,
     dedupeNotifications,
+    authSession?.user.subscriptionPlanNotificationsEnabled,
   ]);
 
   useEffect(() => {
@@ -838,13 +904,13 @@ function App() {
   useEffect(() => {
     if (!autoAccept) return;
     for (const item of watchFeed) {
-      if (!pendingReplyIds.has(item.id)) {
+      if (!pendingReplyIds.has(item.id) && !handledMessageIds.has(item.id)) {
         markMessageHandled(item, 'take');
       }
     }
     // Auto accept should react only to new eligible messages and the toggle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoAccept, watchFeed]);
+  }, [autoAccept, watchFeed, handledMessageIds, pendingReplyIds]);
 
   function markMessageHandled(message: ZaloMessage, action: 'take' | 'skip') {
     clearAutoSkipTimer(message.id);
@@ -885,7 +951,10 @@ function App() {
     });
   }
 
-  function normalizeKeywords(value: string[] | string | undefined, fallback: string) {
+  function normalizeKeywords(
+    value: string[] | string | undefined,
+    fallback: string,
+  ) {
     if (Array.isArray(value)) return value.join(', ');
     if (typeof value === 'string') return value;
     return fallback;
@@ -907,11 +976,11 @@ function App() {
   }
 
   function getNotificationSoundLabel(value: NotificationSoundType) {
-    if (value === 'default') return 'Chuông mặc định của app';
+    if (value === 'default') return 'Mặc định';
     if (value === 'beep') return 'Bíp';
     if (value === 'silent') return 'Tắt âm';
     if (value === 'custom') return 'File custom';
-    return 'Chuông mặc định của app';
+    return 'Mặc định';
   }
 
   function selectNotificationSoundType(value: NotificationSoundType) {
@@ -934,7 +1003,9 @@ function App() {
       setSoundSelectVisible(false);
       setNotificationSoundName(sound.fileName);
       setQrStatus(
-        `Đã chọn âm báo: ${sound.label || sound.fileName}. iOS hỗ trợ .caf, .aiff, .wav dưới 30 giây.`,
+        `Đã chọn âm báo: ${
+          sound.label || sound.fileName
+        }. iOS hỗ trợ .caf, .aiff, .wav dưới 30 giây.`,
       );
     } catch (error) {
       const message =
@@ -1017,12 +1088,12 @@ function App() {
     setNotificationSoundName(
       settings.notificationSoundName ?? notificationSoundName,
     );
-    setDedupeNotifications(
-      settings.dedupeNotifications ?? dedupeNotifications,
-    );
+    setDedupeNotifications(settings.dedupeNotifications ?? dedupeNotifications);
     setFilterNotifications(settings.filterNotifications ?? filterNotifications);
     setAutoSkipSeconds(
-      settings.autoSkipSeconds ?? settings.notificationDuration ?? autoSkipSeconds,
+      settings.autoSkipSeconds ??
+        settings.notificationDuration ??
+        autoSkipSeconds,
     );
     setNotificationFontSize(
       settings.notificationFontSize ?? notificationFontSize,
@@ -1033,10 +1104,39 @@ function App() {
     setAutoAccept(settings.autoAccept ?? autoAccept);
   }
 
+  async function loadSubscriptionPlans() {
+    setPlansLoading(true);
+    try {
+      const response = await fetch(`${API_BASE_URL}/subscription-plans`);
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message || 'Không tải được bảng giá.');
+      }
+      setPlans(data as SubscriptionPlan[]);
+    } catch (error) {
+      setAuthStatus(String(error instanceof Error ? error.message : error));
+    } finally {
+      setPlansLoading(false);
+    }
+  }
+
+  function formatPrice(value: number, periodLabel?: string) {
+    return `${Number(value || 0).toLocaleString('vi-VN')}đ/${
+      periodLabel || 'Tháng'
+    }`;
+  }
+
+  function openFastUpgradeContact(plan: SubscriptionPlan) {
+    const url = plan.contactZaloUrl || 'https://zalo.me/';
+    Linking.openURL(url).catch(() => {
+      setAuthStatus('Không mở được link Zalo hỗ trợ.');
+    });
+  }
+
   async function syncSettingsFromBackend(accessToken: string) {
     setSettingsSyncStatus('Đang tải cài đặt...');
     const response = await fetch(`${API_BASE_URL}/settings`, {
-      headers: {Authorization: `Bearer ${accessToken}`},
+      headers: { Authorization: `Bearer ${accessToken}` },
     });
     const data = await response.json();
     if (!response.ok) {
@@ -1081,7 +1181,9 @@ function App() {
       msgType: String(item.msgType || ''),
       senderId: String(item.senderId || ''),
       senderName: String(item.senderName || ''),
-      createdAt: new Date(String(item.messageCreatedAt || item.createdAt)).getTime(),
+      createdAt: new Date(
+        String(item.messageCreatedAt || item.createdAt),
+      ).getTime(),
     };
   }
 
@@ -1091,7 +1193,7 @@ function App() {
     try {
       const response = await fetch(
         `${API_BASE_URL}/ride-history?page=${page}&limit=20`,
-        {headers: {Authorization: `Bearer ${authSession.accessToken}`}},
+        { headers: { Authorization: `Bearer ${authSession.accessToken}` } },
       );
       const data = await response.json();
       if (!response.ok) {
@@ -1157,11 +1259,15 @@ function App() {
       const endpoint = authMode === 'login' ? 'login' : 'register';
       const body =
         authMode === 'login'
-          ? {phone: authPhone, password: authPassword}
-          : {phone: authPhone, password: authPassword, fullName: authFullName};
+          ? { phone: authPhone, password: authPassword }
+          : {
+              phone: authPhone,
+              password: authPassword,
+              fullName: authFullName,
+            };
       const response = await fetch(`${API_BASE_URL}/auth/${endpoint}`, {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       const data = await response.json();
@@ -1210,7 +1316,9 @@ function App() {
   }
 
   function unlinkZaloAccount() {
-    resetZaloLinkState('Đã hủy liên kết Zalo. Bấm Liên kết ngay để lấy QR mới.');
+    resetZaloLinkState(
+      'Đã hủy liên kết Zalo. Bấm Liên kết ngay để lấy QR mới.',
+    );
     setEngineReady(true);
     setTab('watch');
     sendCommand('zalo:unlink');
@@ -1245,9 +1353,17 @@ function App() {
     return (
       <UpgradeExpiredScreen
         user={authSession.user}
-        loading={authLoading}
+        plans={plans}
+        plansLoading={plansLoading}
+        selectedPlan={selectedPlan}
+        selectedPlanId={selectedPlanId}
+        paymentConfirmed={paymentConfirmed}
         status={authStatus}
-        onRenew={renewUpgrade}
+        formatPrice={formatPrice}
+        onSelectPlan={setSelectedPlanId}
+        onRefreshPlans={loadSubscriptionPlans}
+        onConfirmPayment={() => setPaymentConfirmed(true)}
+        onContactZalo={openFastUpgradeContact}
         onLogout={logout}
       />
     );
@@ -1265,9 +1381,7 @@ function App() {
             <Pressable style={styles.headerAction} onPress={refreshGroups}>
               <Text style={styles.headerActionText}>Làm mới</Text>
             </Pressable>
-          ) : (
-            <Text style={styles.counter}>{watchedGroups.length}/{groups.length}</Text>
-          )}
+          ) : null}
         </View>
       </View>
 
@@ -1291,7 +1405,13 @@ function App() {
       />
 
       <View style={styles.tabBar}>
-        <TabButton label="Canh me" tab="watch" activeTab={tab} setTab={setTab} />
+        <TabButton
+          label="Canh me"
+          tab="watch"
+          activeTab={tab}
+          setTab={setTab}
+          badgeCount={activeNotificationCount}
+        />
         <TabButton
           label="Tin nhắn"
           tab="messages"
@@ -1358,20 +1478,22 @@ function App() {
               <Text style={styles.emptyTitle}>Đang chờ tin mới</Text>
               <Text style={styles.empty}>
                 App đang lắng nghe {watchedGroups.length} nhóm. Khi có tin nhắn
-                mới, card Nhận Cuốc sẽ xuất hiện rõ ở màn hình này.
+                mới, card xác nhận sẽ xuất hiện rõ ở màn hình này.
               </Text>
             </View>
           ) : (
             <FlatList
               data={watchFeed}
               keyExtractor={item => item.id}
-              renderItem={({item}) => (
+              renderItem={({ item }) => (
                 <RideMessageCard
                   message={item}
                   replyText={replyTemplate}
                   isSending={pendingReplyIds.has(item.id)}
                   autoSkipSeconds={autoSkipSeconds}
                   autoSkipDeadline={autoSkipDeadlines[item.id]}
+                  tapToQuickReceive={tapToQuickReceive}
+                  swipeToReply={swipeToReply}
                   onTake={() => markMessageHandled(item, 'take')}
                   onSkip={() => markMessageHandled(item, 'skip')}
                 />
@@ -1450,11 +1572,23 @@ function App() {
     if (tab === 'notifications') {
       return (
         <View style={styles.page}>
+          <Pressable
+            style={styles.filterNotificationButton}
+            onPress={() => setShowWatchingNotificationsOnly(value => !value)}
+          >
+            <Text style={styles.filterNotificationText}>
+              {showWatchingNotificationsOnly
+                ? 'Đang xem tin nhóm đã đánh dấu'
+                : 'Hiển thị toàn bộ tin nhắn đến các nhóm đã đánh dấu'}
+            </Text>
+          </Pressable>
           <FlatList
-            data={messages}
+            data={notificationMessages}
             keyExtractor={item => item.id}
-            ListEmptyComponent={<Text style={styles.empty}>Chưa có tin mới.</Text>}
-            renderItem={({item}) => (
+            ListEmptyComponent={
+              <Text style={styles.empty}>Chưa có tin mới.</Text>
+            }
+            renderItem={({ item }) => (
               <View style={styles.messageCard}>
                 <Text style={styles.groupTitle}>{item.conversationTitle}</Text>
                 {item.senderName ? (
@@ -1476,12 +1610,16 @@ function App() {
           ) : null}
           <View style={styles.settingsSection}>
             <SettingSwitchRow
-              title="Đẩy thông báo lên device"
+              title="Đẩy TB"
+              info
+              infoText="Gửi thông báo tin mới lên thiết bị khi app nhận được nội dung phù hợp."
               value={notifyOnRide}
               onValueChange={setNotifyOnRide}
             />
             <SettingSwitchRow
-              title="Chuông thông báo cuốc"
+              title="Âm báo"
+              info
+              infoText="Bật hoặc tắt âm thanh khi có thông báo tin mới."
               value={playRideSound}
               onValueChange={setPlayRideSound}
             />
@@ -1514,18 +1652,23 @@ function App() {
               </>
             ) : null}
             <SettingSwitchRow
-              title="Lọc trùng thông báo"
+              title="Lọc trùng"
               info
+              infoText="Bỏ qua các tin đã xử lý để tránh báo nhiều lần cùng một nội dung."
               value={dedupeNotifications}
               onValueChange={setDedupeNotifications}
             />
             <SettingSwitchRow
-              title="Hiển thị ảnh"
+              title="Ảnh"
+              info
+              infoText="Hiển thị ảnh đính kèm trong tin nhắn nếu có."
               value={showImagePreview}
               onValueChange={setShowImagePreview}
             />
             <SettingSwitchRow
-              title="Hiển thị tin nhắn thoại"
+              title="Tin thoại"
+              info
+              infoText="Hiển thị tin nhắn thoại trong danh sách tin."
               value={showVoiceMessage}
               onValueChange={setShowVoiceMessage}
             />
@@ -1533,28 +1676,27 @@ function App() {
 
           <View style={styles.settingsSection}>
             <SettingSwitchRow
-              title="Lọc Thông báo"
+              title="Lọc TB"
               info
+              infoText="Chỉ đẩy thông báo khi tin nhắn khớp nhóm từ khóa bên dưới."
               titleStyle={styles.boldSettingTitle}
               value={filterNotifications}
               onValueChange={setFilterNotifications}
             />
-            <Text style={styles.settingsDesc}>
-              Hiện thông báo với các từ khoá
-            </Text>
             <KeywordEditor
+              title="Hiện khi có"
+              infoText="App sẽ báo khi tin nhắn chứa một trong các từ này. Để trống nghĩa là không giới hạn từ khóa hiện."
               value={includeKeywords}
               onChangeText={setIncludeKeywords}
-              placeholder="Chưa có từ khóa"
+              placeholder="Thêm từ khóa"
             />
             <View style={styles.settingDivider} />
-            <Text style={styles.settingsDesc}>
-              Ẩn thông báo với các từ khoá
-            </Text>
             <KeywordEditor
+              title="Ẩn khi có"
+              infoText="App sẽ bỏ qua tin nhắn nếu chứa một trong các từ này, dù tin đó khớp nhóm từ khóa hiện."
               value={excludeKeywords}
               onChangeText={setExcludeKeywords}
-              placeholder="Chưa có từ khóa"
+              placeholder="Thêm từ khóa"
             />
           </View>
 
@@ -1572,7 +1714,7 @@ function App() {
 
           <View style={styles.settingsSection}>
             <ValueSettingRow
-              title="Không trả lời thì bỏ qua sau"
+              title="Bỏ qua sau"
               value={`${autoSkipSeconds}s`}
               onPress={() =>
                 setAutoSkipSeconds(current =>
@@ -1581,20 +1723,22 @@ function App() {
               }
             />
             <SettingSwitchRow
-              title="Chạm vào tin nhắn để nhận nhanh"
+              title="Chạm nhận"
+              info
+              infoText="Chạm vào tin nhắn để xác nhận nhanh thay vì phải bấm nút riêng."
               value={tapToQuickReceive}
               onValueChange={setTapToQuickReceive}
             />
             <View style={styles.editableSettingBlock}>
               <Text style={styles.editableSettingTitle}>Nội dung trả lời</Text>
               <Text style={styles.settingsDesc}>
-                Tin nhắn sẽ tự gửi khi bấm “Nhận Cuốc”.
+                Tin nhắn sẽ tự gửi khi bấm “Xác nhận”.
               </Text>
             </View>
             <TextInput
               value={replyTemplate}
               onChangeText={setReplyTemplate}
-              placeholder="Em nhận cuốc ạ"
+              placeholder="Em xác nhận ạ"
               placeholderTextColor="#777d8d"
               style={[styles.settingsInput, styles.settingsInputInSection]}
               multiline
@@ -1603,12 +1747,12 @@ function App() {
               blurOnSubmit
             />
             <SettingSwitchRow
-              title="Vuốt để trả lời"
+              title="Vuốt trả lời"
               value={swipeToReply}
               onValueChange={setSwipeToReply}
             />
             <ValueSettingRow
-              title="Vị trí nút nhận"
+              title="Vị trí nút"
               value={buttonPosition}
               onPress={() =>
                 setButtonPosition(current =>
@@ -1622,11 +1766,58 @@ function App() {
             <SettingSwitchRow
               title="Tự động nhận"
               info
+              infoText="Khi bật, app tự xác nhận tin mới khớp bộ lọc và gửi nội dung trả lời đã cấu hình."
               titleStyle={styles.boldSettingTitle}
               value={autoAccept}
               onValueChange={setAutoAccept}
             />
-            <Text style={styles.expandText}>Mở rộng⌄</Text>
+            <Pressable
+              style={styles.expandButton}
+              onPress={() => setAutoReplyExpanded(current => !current)}
+            >
+              <Text style={styles.expandText}>
+                {autoReplyExpanded ? 'Thu gọn⌃' : 'Mở rộng⌄'}
+              </Text>
+            </Pressable>
+            {autoReplyExpanded ? (
+              <View style={styles.autoReplyPanel}>
+                <Text style={styles.autoReplyTitle}>Tự động trả lời</Text>
+                <Text style={styles.autoReplyDesc}>
+                  {autoAccept
+                    ? 'Đang bật: tin khớp bộ lọc sẽ tự nhận và gửi trả lời.'
+                    : 'Đang tắt: app chỉ hiện card để bạn tự xác nhận.'}
+                </Text>
+                <View style={styles.autoReplySummaryRow}>
+                  <Text style={styles.autoReplyLabel}>Nội dung</Text>
+                  <Text style={styles.autoReplyValue} numberOfLines={2}>
+                    {replyTemplate || 'Chưa có nội dung'}
+                  </Text>
+                </View>
+                <View style={styles.autoReplySummaryRow}>
+                  <Text style={styles.autoReplyLabel}>Điều kiện</Text>
+                  <Text style={styles.autoReplyValue}>
+                    {filterNotifications
+                      ? 'Theo từ khóa lọc TB'
+                      : 'Mọi tin từ nhóm đang canh'}
+                  </Text>
+                </View>
+                <View style={styles.autoReplySummaryRow}>
+                  <Text style={styles.autoReplyLabel}>Hiệu lực</Text>
+                  <Text style={styles.autoReplyValue}>{autoSkipSeconds}s</Text>
+                </View>
+                <View style={styles.autoReplySummaryRow}>
+                  <Text style={styles.autoReplyLabel}>Thao tác nhanh</Text>
+                  <Text style={styles.autoReplyValue}>
+                    {[
+                      tapToQuickReceive ? 'Chạm nhận' : '',
+                      swipeToReply ? 'Vuốt trả lời' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Chưa bật'}
+                  </Text>
+                </View>
+              </View>
+            ) : null}
           </View>
         </ScrollView>
       );
@@ -1636,12 +1827,14 @@ function App() {
       <View style={styles.page}>
         <View style={styles.settingsSection}>
           <View style={styles.accountHeader}>
-            <Text style={styles.accountName}>{activeSession.user.fullName}</Text>
+            <Text style={styles.accountName}>
+              {activeSession.user.fullName}
+            </Text>
             <Text style={styles.accountPhone}>{activeSession.user.phone}</Text>
           </View>
           <ValueSettingRow
             title="Gói nâng cấp"
-            value={activeSession.user.subscriptionStatus}
+            value={activeSession.user.subscriptionPlanName || activeSession.user.subscriptionStatus}
             onPress={() => {}}
           />
           <ValueSettingRow
@@ -1651,21 +1844,31 @@ function App() {
             ).toLocaleDateString('vi-VN')}
             onPress={() => {}}
           />
-          <Pressable style={styles.primaryButtonWide} onPress={renewUpgrade}>
-            <Text style={styles.primaryText}>Gia hạn thêm 30 ngày</Text>
-          </Pressable>
+          <PlanPurchaseSection
+            plans={plans}
+            loading={plansLoading}
+            selectedPlan={selectedPlan}
+            selectedPlanId={selectedPlanId}
+            paymentConfirmed={paymentConfirmed}
+            formatPrice={formatPrice}
+            onSelectPlan={setSelectedPlanId}
+            onRefresh={loadSubscriptionPlans}
+            onConfirmPayment={() => setPaymentConfirmed(true)}
+            onContactZalo={openFastUpgradeContact}
+          />
+          {authStatus ? <Text style={styles.authStatus}>{authStatus}</Text> : null}
           {linked ? (
             <Pressable style={styles.warningButton} onPress={unlinkZaloAccount}>
-              <Text style={styles.warningText}>Hủy liên kết tài khoản Zalo</Text>
+              <Text style={styles.warningText}>
+                Hủy liên kết tài khoản Zalo
+              </Text>
             </Pressable>
           ) : (
             <View style={styles.accountNotice}>
               <Text style={styles.empty}>Chưa liên kết tài khoản Zalo.</Text>
             </View>
           )}
-          <Pressable
-            style={styles.dangerButton}
-            onPress={logout}>
+          <Pressable style={styles.dangerButton} onPress={logout}>
             <Text style={styles.dangerText}>Đăng xuất</Text>
           </Pressable>
         </View>
@@ -1676,25 +1879,44 @@ function App() {
 
 function UpgradeExpiredScreen({
   user,
-  loading,
+  plans,
+  plansLoading,
+  selectedPlan,
+  selectedPlanId,
+  paymentConfirmed,
   status,
-  onRenew,
+  formatPrice,
+  onSelectPlan,
+  onRefreshPlans,
+  onConfirmPayment,
+  onContactZalo,
   onLogout,
 }: {
   user: AuthUser;
-  loading: boolean;
+  plans: SubscriptionPlan[];
+  plansLoading: boolean;
+  selectedPlan: SubscriptionPlan | null;
+  selectedPlanId: string;
+  paymentConfirmed: boolean;
   status: string;
-  onRenew: () => void;
+  formatPrice: (value: number, periodLabel?: string) => string;
+  onSelectPlan: (planId: string) => void;
+  onRefreshPlans: () => void;
+  onConfirmPayment: () => void;
+  onContactZalo: (plan: SubscriptionPlan) => void;
   onLogout: () => void;
 }) {
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar barStyle="light-content" />
-      <View style={styles.authContainer}>
+      <ScrollView
+        style={styles.page}
+        contentContainerStyle={styles.authContainer}
+      >
         <Text style={styles.authTitle}>Cần gia hạn</Text>
         <Text style={styles.authDesc}>
           Tài khoản {user.fullName} đã hết hạn nâng cấp. Gia hạn để tiếp tục
-          liên kết Zalo, nhận thông báo và trả lời cuốc.
+          liên kết Zalo, nhận thông báo và phản hồi tin.
         </Text>
         <View style={styles.expiredBox}>
           <Text style={styles.expiredLabel}>Hạn dùng</Text>
@@ -1702,25 +1924,131 @@ function UpgradeExpiredScreen({
             {new Date(user.subscriptionExpiresAt).toLocaleDateString('vi-VN')}
           </Text>
         </View>
-        <Pressable
-          disabled={loading}
-          style={[styles.primaryButtonWide, loading && styles.disabled]}
-          onPress={onRenew}>
-          <Text style={styles.primaryText}>
-            {loading ? 'Đang gia hạn...' : 'Gia hạn thêm 30 ngày'}
-          </Text>
-        </Pressable>
+        <PlanPurchaseSection
+          plans={plans}
+          loading={plansLoading}
+          selectedPlan={selectedPlan}
+          selectedPlanId={selectedPlanId}
+          paymentConfirmed={paymentConfirmed}
+          formatPrice={formatPrice}
+          onSelectPlan={onSelectPlan}
+          onRefresh={onRefreshPlans}
+          onConfirmPayment={onConfirmPayment}
+          onContactZalo={onContactZalo}
+        />
         <Pressable style={styles.dangerButton} onPress={onLogout}>
           <Text style={styles.dangerText}>Đăng xuất</Text>
         </Pressable>
         {status ? <Text style={styles.authStatus}>{status}</Text> : null}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
+function PlanPurchaseSection({
+  plans,
+  loading,
+  selectedPlan,
+  selectedPlanId,
+  paymentConfirmed,
+  formatPrice,
+  onSelectPlan,
+  onRefresh,
+  onConfirmPayment,
+  onContactZalo,
+}: {
+  plans: SubscriptionPlan[];
+  loading: boolean;
+  selectedPlan: SubscriptionPlan | null;
+  selectedPlanId: string;
+  paymentConfirmed: boolean;
+  formatPrice: (value: number, periodLabel?: string) => string;
+  onSelectPlan: (planId: string) => void;
+  onRefresh: () => void;
+  onConfirmPayment: () => void;
+  onContactZalo: (plan: SubscriptionPlan) => void;
+}) {
+  return (
+    <View style={styles.planSection}>
+      <View style={styles.planSectionHead}>
+        <Text style={styles.planSectionTitle}>Bảng giá</Text>
+        <Pressable onPress={onRefresh}>
+          <Text style={styles.planRefreshText}>Làm mới</Text>
+        </Pressable>
+      </View>
+      {loading ? (
+        <View style={styles.loadingPanel}>
+          <Text style={styles.loadingText}>Đang tải bảng giá...</Text>
+        </View>
+      ) : plans.length === 0 ? (
+        <Text style={styles.empty}>Chưa có gói nào đang mở bán.</Text>
+      ) : (
+        plans.map(plan => (
+          <Pressable
+            key={plan._id}
+            style={[
+              styles.planCard,
+              selectedPlanId === plan._id && styles.planCardActive,
+            ]}
+            onPress={() => onSelectPlan(plan._id)}
+          >
+            <Text style={styles.planName}>{plan.name}</Text>
+            <Text style={styles.planPrice}>
+              Giá: {formatPrice(plan.price, plan.periodLabel)}
+            </Text>
+            {(plan.features || []).map(feature => (
+              <Text key={feature} style={styles.planFeature}>
+                ✓ {feature}
+              </Text>
+            ))}
+            <View style={styles.selectPlanButton}>
+              <Text style={styles.selectPlanText}>
+                {selectedPlanId === plan._id ? 'Đã chọn gói này' : 'Chọn gói này'}
+              </Text>
+            </View>
+          </Pressable>
+        ))
+      )}
+      {selectedPlan ? (
+        <View style={styles.paymentBox}>
+          <Text style={styles.paymentTitle}>Thanh toán gói {selectedPlan.name}</Text>
+          {selectedPlan.qrImageUrl ? (
+            <Image
+              source={{ uri: selectedPlan.qrImageUrl }}
+              style={styles.paymentQr}
+              resizeMode="contain"
+            />
+          ) : (
+            <View style={styles.qrPlaceholder}>
+              <Text style={styles.qrPlaceholderText}>
+                Admin chưa cấu hình ảnh QR chuyển khoản cho gói này.
+              </Text>
+            </View>
+          )}
+          <Text style={styles.paymentHint}>
+            Mã xác nhận: {selectedPlan.confirmCode || selectedPlan.name}
+          </Text>
+          <Pressable style={styles.primaryButtonWide} onPress={onConfirmPayment}>
+            <Text style={styles.primaryText}>Tôi đã chuyển khoản thành công</Text>
+          </Pressable>
+          {paymentConfirmed ? (
+            <Pressable
+              style={styles.warningButton}
+              onPress={() => onContactZalo(selectedPlan)}
+            >
+              <Text style={styles.warningText}>
+                Liên hệ trực tiếp zalo để nâng cấp nhanh hơn
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  root: {flex: 1, backgroundColor: '#101010'},
+  root: { flex: 1, backgroundColor: '#101010' },
   splashRoot: {
     flex: 1,
     backgroundColor: '#faf8ff',
@@ -1741,7 +2069,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     backgroundColor: '#0052ff',
   },
-  splashTopSpacer: {height: 64},
+  splashTopSpacer: { height: 64 },
   splashCenter: {
     flex: 1,
     alignItems: 'center',
@@ -1841,8 +2169,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  title: {fontSize: 34, fontWeight: '800', color: '#fff'},
-  headerRight: {alignItems: 'flex-end', gap: 6},
+  title: { fontSize: 34, fontWeight: '800', color: '#fff' },
+  headerRight: { alignItems: 'flex-end', gap: 6 },
   headerAction: {
     minHeight: 38,
     borderRadius: 999,
@@ -1853,18 +2181,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerActionText: {color: '#1fa2ff', fontSize: 15, fontWeight: '900'},
-  counter: {color: '#f6a623', fontSize: 16, fontWeight: '700'},
-  listenBadge: {color: '#777', fontSize: 12, fontWeight: '700'},
-  listenOn: {color: '#1fa2ff'},
+  headerActionText: { color: '#1fa2ff', fontSize: 15, fontWeight: '900' },
+  listenBadge: { color: '#777', fontSize: 12, fontWeight: '700' },
+  listenOn: { color: '#1fa2ff' },
   notice: {
     borderTopWidth: 1,
     borderBottomWidth: 1,
     borderColor: '#2a2a2a',
     paddingVertical: 8,
   },
-  noticeText: {color: '#d7a642', textAlign: 'center', fontSize: 14},
-  content: {flex: 1, padding: 18},
+  noticeText: { color: '#d7a642', textAlign: 'center', fontSize: 14 },
+  content: { flex: 1, padding: 18 },
   linkCenter: {
     flex: 1,
     justifyContent: 'center',
@@ -1877,7 +2204,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#f7f7f7',
     alignItems: 'center',
   },
-  cardTitle: {fontSize: 22, fontWeight: '800', color: '#191919', textAlign: 'center'},
+  cardTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#191919',
+    textAlign: 'center',
+  },
   cardDesc: {
     marginTop: 18,
     color: '#96989f',
@@ -1900,14 +2232,14 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
   },
-  disabled: {opacity: 0.55},
-  primaryText: {color: '#fff', fontWeight: '700', fontSize: 18},
+  disabled: { opacity: 0.55 },
+  primaryText: { color: '#fff', fontWeight: '700', fontSize: 18 },
   dangerButton: {
     marginTop: 12,
     paddingVertical: 14,
     alignItems: 'center',
   },
-  dangerText: {color: '#ff3b64', fontSize: 16, fontWeight: '800'},
+  dangerText: { color: '#ff3b64', fontSize: 16, fontWeight: '800' },
   warningButton: {
     marginHorizontal: 18,
     marginTop: 14,
@@ -1917,11 +2249,11 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
   },
-  warningText: {color: '#d7a642', fontSize: 16, fontWeight: '900'},
-  secondaryButton: {marginTop: 14, paddingVertical: 6, paddingHorizontal: 12},
-  secondaryDisabled: {opacity: 0.55},
-  secondaryText: {color: '#e91b54', fontSize: 16, fontWeight: '700'},
-  secondaryTextDisabled: {color: '#7b808a'},
+  warningText: { color: '#d7a642', fontSize: 16, fontWeight: '900' },
+  secondaryButton: { marginTop: 14, paddingVertical: 6, paddingHorizontal: 12 },
+  secondaryDisabled: { opacity: 0.55 },
+  secondaryText: { color: '#e91b54', fontSize: 16, fontWeight: '700' },
+  secondaryTextDisabled: { color: '#7b808a' },
   qr: {
     marginTop: 22,
     width: 260,
@@ -1965,11 +2297,21 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: '#e91b54',
   },
-  status: {marginTop: 14, color: '#555', textAlign: 'center'},
-  page: {flex: 1},
-  pageTitle: {fontSize: 28, color: '#fff', fontWeight: '800', marginBottom: 16},
-  pageHint: {color: '#989ba5', fontSize: 14, marginTop: -10, marginBottom: 14},
-  watchPage: {flex: 1, gap: 14},
+  status: { marginTop: 14, color: '#555', textAlign: 'center' },
+  page: { flex: 1 },
+  pageTitle: {
+    fontSize: 28,
+    color: '#fff',
+    fontWeight: '800',
+    marginBottom: 16,
+  },
+  pageHint: {
+    color: '#989ba5',
+    fontSize: 14,
+    marginTop: -10,
+    marginBottom: 14,
+  },
+  watchPage: { flex: 1, gap: 14 },
   emptyCard: {
     backgroundColor: '#1d1d1f',
     borderRadius: 22,
@@ -1977,16 +2319,30 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#2b2b30',
   },
-  emptyTitle: {color: '#fff', fontSize: 18, fontWeight: '800', marginBottom: 8},
-  rowBetween: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center'},
-  linkText: {color: '#3798e8', fontWeight: '700'},
-  empty: {color: '#989ba5', fontSize: 16, lineHeight: 24},
+  emptyTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  linkText: { color: '#3798e8', fontWeight: '700' },
+  empty: { color: '#989ba5', fontSize: 16, lineHeight: 24 },
   authContainer: {
     flex: 1,
     justifyContent: 'center',
     paddingHorizontal: 28,
   },
-  authTitle: {color: '#fff', fontSize: 36, fontWeight: '900', textAlign: 'center'},
+  authTitle: {
+    color: '#fff',
+    fontSize: 36,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
   authDesc: {
     color: '#989ba5',
     fontSize: 16,
@@ -2006,8 +2362,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 12,
   },
-  authSwitch: {color: '#4397df', textAlign: 'center', marginTop: 18, fontSize: 16},
-  authStatus: {color: '#d7a642', textAlign: 'center', marginTop: 14, lineHeight: 22},
+  authSwitch: {
+    color: '#4397df',
+    textAlign: 'center',
+    marginTop: 18,
+    fontSize: 16,
+  },
+  authStatus: {
+    color: '#d7a642',
+    textAlign: 'center',
+    marginTop: 14,
+    lineHeight: 22,
+  },
   expiredBox: {
     backgroundColor: '#17181d',
     borderRadius: 18,
@@ -2016,8 +2382,13 @@ const styles = StyleSheet.create({
     padding: 18,
     marginBottom: 8,
   },
-  expiredLabel: {color: '#989ba5', fontSize: 14},
-  expiredValue: {color: '#fff', fontSize: 22, fontWeight: '900', marginTop: 6},
+  expiredLabel: { color: '#989ba5', fontSize: 14 },
+  expiredValue: {
+    color: '#fff',
+    fontSize: 22,
+    fontWeight: '900',
+    marginTop: 6,
+  },
   searchBox: {
     height: 54,
     borderRadius: 16,
@@ -2047,14 +2418,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
-  messageSubTabActive: {backgroundColor: '#1fa2ff'},
+  messageSubTabActive: { backgroundColor: '#1fa2ff' },
   messageSubTabText: {
     color: '#8f96a4',
     fontSize: 13,
     fontWeight: '900',
     textAlign: 'center',
   },
-  messageSubTabTextActive: {color: '#fff'},
+  messageSubTabTextActive: { color: '#fff' },
   historyPager: {
     minHeight: 54,
     borderRadius: 16,
@@ -2069,8 +2440,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  historyPagerText: {color: '#d5d7dc', fontSize: 14, fontWeight: '800'},
-  historyPagerActions: {flexDirection: 'row', gap: 8},
+  historyPagerText: { color: '#d5d7dc', fontSize: 14, fontWeight: '800' },
+  historyPagerActions: { flexDirection: 'row', gap: 8 },
   historyPagerButton: {
     minHeight: 34,
     borderRadius: 12,
@@ -2079,10 +2450,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  historyPagerButtonDisabled: {opacity: 0.42},
-  historyPagerButtonText: {color: '#fff', fontSize: 13, fontWeight: '900'},
-  searchIcon: {color: '#777d8d', fontSize: 24, marginRight: 8},
-  searchInput: {flex: 1, color: '#fff', fontSize: 16, paddingVertical: 0},
+  historyPagerButtonDisabled: { opacity: 0.42 },
+  historyPagerButtonText: { color: '#fff', fontSize: 13, fontWeight: '900' },
+  searchIcon: { color: '#777d8d', fontSize: 24, marginRight: 8 },
+  searchInput: { flex: 1, color: '#fff', fontSize: 16, paddingVertical: 0 },
   groupCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2100,18 +2471,35 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 14,
   },
-  avatarText: {color: '#2da2ff', fontSize: 24, fontWeight: '800'},
-  groupInfo: {flex: 1},
-  groupTitle: {color: '#fff', fontSize: 18, fontWeight: '800'},
-  groupMeta: {color: '#8d91a0', fontSize: 15, marginTop: 6},
+  avatarText: { color: '#2da2ff', fontSize: 24, fontWeight: '800' },
+  groupInfo: { flex: 1 },
+  groupTitle: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  groupMeta: { color: '#8d91a0', fontSize: 15, marginTop: 6 },
   messageCard: {
     backgroundColor: '#1d1d1f',
     borderRadius: 16,
     padding: 14,
     marginBottom: 10,
   },
-  messageMeta: {color: '#7b879b', marginTop: 4, fontSize: 13},
-  messageText: {color: '#d5d7dc', marginTop: 6, fontSize: 15},
+  messageMeta: { color: '#7b879b', marginTop: 4, fontSize: 13 },
+  messageText: { color: '#d5d7dc', marginTop: 6, fontSize: 15 },
+  filterNotificationButton: {
+    minHeight: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#2f333d',
+    backgroundColor: '#17181d',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    marginBottom: 12,
+  },
+  filterNotificationText: {
+    color: '#1fa2ff',
+    fontSize: 14,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
   rideCard: {
     backgroundColor: '#f4f5f7',
     borderRadius: 12,
@@ -2120,8 +2508,8 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 14,
   },
-  rideHeader: {flexDirection: 'row', alignItems: 'flex-start'},
-  rideMessage: {flex: 1, color: '#1d1f23', fontSize: 17, fontWeight: '900'},
+  rideHeader: { flexDirection: 'row', alignItems: 'flex-start' },
+  rideMessage: { flex: 1, color: '#1d1f23', fontSize: 17, fontWeight: '900' },
   rideMetaRow: {
     marginTop: 14,
     flexDirection: 'row',
@@ -2129,9 +2517,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  rideGroup: {flex: 1, color: '#41a36b', fontSize: 15, fontWeight: '700'},
-  rideSender: {flex: 1, color: '#2d6d9d', fontSize: 15, fontWeight: '700', textAlign: 'right'},
-  rideActions: {flexDirection: 'row', gap: 14, marginTop: 16},
+  rideGroup: { flex: 1, color: '#41a36b', fontSize: 15, fontWeight: '700' },
+  rideSender: {
+    flex: 1,
+    color: '#2d6d9d',
+    fontSize: 15,
+    fontWeight: '700',
+    textAlign: 'right',
+  },
+  rideActions: { flexDirection: 'row', gap: 14, marginTop: 16 },
   autoSkipBox: {
     marginTop: 14,
     borderRadius: 12,
@@ -2158,7 +2552,7 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     alignItems: 'center',
   },
-  takeText: {color: '#fff', fontWeight: '900', fontSize: 18},
+  takeText: { color: '#fff', fontWeight: '900', fontSize: 18 },
   skipButton: {
     flex: 1,
     backgroundColor: '#d9dbe1',
@@ -2166,8 +2560,8 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     alignItems: 'center',
   },
-  skipText: {color: '#222', fontWeight: '800', fontSize: 18},
-  replyPreview: {color: '#6b7280', fontSize: 13, marginTop: 10},
+  skipText: { color: '#222', fontWeight: '800', fontSize: 18 },
+  replyPreview: { color: '#6b7280', fontSize: 13, marginTop: 10 },
   settingsSection: {
     backgroundColor: '#1c1c1f',
     borderRadius: 18,
@@ -2176,10 +2570,110 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     overflow: 'hidden',
   },
-  accountHeader: {padding: 18, borderBottomWidth: 1, borderBottomColor: '#2d2d31'},
-  accountName: {color: '#fff', fontSize: 22, fontWeight: '900'},
-  accountPhone: {color: '#989ba5', marginTop: 6, fontSize: 16},
-  accountNotice: {paddingHorizontal: 18, paddingTop: 14},
+  accountHeader: {
+    padding: 18,
+    borderBottomWidth: 1,
+    borderBottomColor: '#2d2d31',
+  },
+  accountName: { color: '#fff', fontSize: 22, fontWeight: '900' },
+  accountPhone: { color: '#989ba5', marginTop: 6, fontSize: 16 },
+  accountNotice: { paddingHorizontal: 18, paddingTop: 14 },
+  planSection: {
+    padding: 18,
+    borderTopWidth: 1,
+    borderTopColor: '#2d2d31',
+  },
+  planSectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 12,
+  },
+  planSectionTitle: { color: '#fff', fontSize: 20, fontWeight: '900' },
+  planRefreshText: { color: '#1fa2ff', fontSize: 14, fontWeight: '900' },
+  loadingPanel: {
+    minHeight: 84,
+    borderRadius: 14,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: '#2f333d',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: { color: '#cfd3dc', fontSize: 16, fontWeight: '800' },
+  planCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#303440',
+    backgroundColor: '#111216',
+    padding: 14,
+    marginBottom: 12,
+  },
+  planCardActive: {
+    borderColor: '#1fa2ff',
+    backgroundColor: '#102235',
+  },
+  planName: { color: '#f6f8fb', fontSize: 18, fontWeight: '900', textAlign: 'center' },
+  planPrice: {
+    color: '#dfe6f2',
+    fontSize: 14,
+    fontWeight: '900',
+    textAlign: 'center',
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  planFeature: { color: '#bfc5d2', fontSize: 14, lineHeight: 22, marginTop: 2 },
+  selectPlanButton: {
+    minHeight: 42,
+    borderRadius: 10,
+    backgroundColor: '#39c9e6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
+  },
+  selectPlanText: { color: '#fff', fontSize: 14, fontWeight: '900' },
+  paymentBox: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#303440',
+    backgroundColor: '#111216',
+    padding: 14,
+    marginTop: 6,
+  },
+  paymentTitle: { color: '#fff', fontSize: 17, fontWeight: '900', textAlign: 'center' },
+  paymentQr: {
+    width: 220,
+    height: 220,
+    alignSelf: 'center',
+    marginTop: 14,
+    borderRadius: 12,
+    backgroundColor: '#fff',
+  },
+  qrPlaceholder: {
+    minHeight: 130,
+    borderRadius: 12,
+    backgroundColor: '#1b1f2a',
+    borderWidth: 1,
+    borderColor: '#303440',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 14,
+    marginTop: 14,
+  },
+  qrPlaceholderText: {
+    color: '#989ba5',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  paymentHint: {
+    color: '#d7a642',
+    fontSize: 15,
+    fontWeight: '900',
+    textAlign: 'center',
+    marginTop: 12,
+  },
   settingRow: {
     minHeight: 68,
     paddingHorizontal: 18,
@@ -2191,9 +2685,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  settingTitleRow: {flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1},
-  settingTitle: {color: '#e3e3e8', fontSize: 19, flexShrink: 1},
-  boldSettingTitle: {fontSize: 21, fontWeight: '900'},
+  settingTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  settingTitle: { color: '#e3e3e8', fontSize: 19, flexShrink: 1 },
+  boldSettingTitle: { fontSize: 21, fontWeight: '900' },
   infoIcon: {
     color: '#1fa2ff',
     borderColor: '#1fa2ff',
@@ -2206,10 +2705,14 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '900',
   },
-  valueRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  settingValue: {color: '#4397df', fontSize: 18},
-  chevron: {color: '#e1e1e1', fontSize: 42, lineHeight: 42},
-  settingDivider: {height: 1, backgroundColor: '#313137', marginHorizontal: 18},
+  valueRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  settingValue: { color: '#4397df', fontSize: 18 },
+  chevron: { color: '#e1e1e1', fontSize: 42, lineHeight: 42 },
+  settingDivider: {
+    height: 1,
+    backgroundColor: '#313137',
+    marginHorizontal: 18,
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.72)',
@@ -2230,7 +2733,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     marginBottom: 2,
   },
-  soundSelectDesc: {color: '#9ba1ad', fontSize: 15, marginBottom: 8},
+  soundSelectDesc: { color: '#9ba1ad', fontSize: 15, marginBottom: 8 },
   soundOption: {
     minHeight: 68,
     borderRadius: 16,
@@ -2248,9 +2751,9 @@ const styles = StyleSheet.create({
     borderColor: '#1fa2ff',
     backgroundColor: '#102235',
   },
-  soundOptionTextWrap: {flex: 1, gap: 4},
-  soundOptionTitle: {color: '#f5f7fb', fontSize: 17, fontWeight: '900'},
-  soundOptionDesc: {color: '#8f96a4', fontSize: 13, lineHeight: 18},
+  soundOptionTextWrap: { flex: 1, gap: 4 },
+  soundOptionTitle: { color: '#f5f7fb', fontSize: 17, fontWeight: '900' },
+  soundOptionDesc: { color: '#8f96a4', fontSize: 13, lineHeight: 18 },
   soundOptionCheck: {
     width: 30,
     textAlign: 'center',
@@ -2268,7 +2771,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  uploadSoundButtonText: {color: '#fff', fontSize: 17, fontWeight: '900'},
+  uploadSoundButtonText: { color: '#fff', fontSize: 17, fontWeight: '900' },
   soundCancelButton: {
     minHeight: 50,
     borderRadius: 16,
@@ -2276,8 +2779,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#2a2d34',
   },
-  soundCancelButtonText: {color: '#e3e3e8', fontSize: 16, fontWeight: '800'},
-  sliderLabel: {color: '#e3e3e8', fontSize: 19, marginHorizontal: 18, marginTop: 14},
+  soundCancelButtonText: { color: '#e3e3e8', fontSize: 16, fontWeight: '800' },
+  sliderLabel: {
+    color: '#e3e3e8',
+    fontSize: 19,
+    marginHorizontal: 18,
+    marginTop: 14,
+  },
   dotSliderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2302,9 +2810,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#5c5f66',
     marginBottom: -5,
   },
-  dotActive: {backgroundColor: '#1fa2ff'},
-  dotThumb: {width: 34, height: 34, borderRadius: 17, marginBottom: -18},
-  sliderValue: {width: 48, textAlign: 'right', color: '#e3e3e8', fontSize: 20},
+  dotActive: { backgroundColor: '#1fa2ff' },
+  dotThumb: { width: 34, height: 34, borderRadius: 17, marginBottom: -18 },
+  sliderValue: {
+    width: 48,
+    textAlign: 'right',
+    color: '#e3e3e8',
+    fontSize: 20,
+  },
   keywordEditor: {
     paddingHorizontal: 18,
     paddingTop: 10,
@@ -2320,7 +2833,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     paddingVertical: 8,
   },
-  keywordButtons: {flexDirection: 'row', gap: 10},
+  keywordButtons: { flexDirection: 'row', gap: 10 },
   roundAction: {
     width: 42,
     height: 42,
@@ -2329,12 +2842,51 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  roundActionText: {color: '#168fe4', fontSize: 22, fontWeight: '900'},
+  roundActionText: { color: '#168fe4', fontSize: 22, fontWeight: '900' },
+  expandButton: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   expandText: {
     color: '#e3e3e8',
     fontSize: 18,
     textAlign: 'center',
-    paddingBottom: 18,
+    fontWeight: '800',
+  },
+  autoReplyPanel: {
+    marginHorizontal: 18,
+    marginBottom: 18,
+    borderRadius: 16,
+    backgroundColor: '#101114',
+    borderWidth: 1,
+    borderColor: '#303440',
+    padding: 14,
+    gap: 10,
+  },
+  autoReplyTitle: { color: '#fff', fontSize: 18, fontWeight: '900' },
+  autoReplyDesc: { color: '#989ba5', fontSize: 14, lineHeight: 20 },
+  autoReplySummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 14,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#262a34',
+  },
+  autoReplyLabel: {
+    width: 86,
+    color: '#8791a3',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  autoReplyValue: {
+    flex: 1,
+    color: '#e3e3e8',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlign: 'right',
   },
   settingsCard: {
     backgroundColor: '#17181d',
@@ -2344,8 +2896,13 @@ const styles = StyleSheet.create({
     borderColor: '#2b2f3a',
     marginBottom: 16,
   },
-  settingsTitle: {color: '#fff', fontSize: 19, fontWeight: '900'},
-  settingsDesc: {color: '#989ba5', fontSize: 14, lineHeight: 21, marginTop: 8},
+  settingsTitle: { color: '#fff', fontSize: 19, fontWeight: '900' },
+  settingsDesc: {
+    color: '#989ba5',
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: 8,
+  },
   settingsSyncStatus: {
     color: '#c9942d',
     fontSize: 14,
@@ -2361,7 +2918,12 @@ const styles = StyleSheet.create({
     fontSize: 19,
     fontWeight: '800',
   },
-  inputLabel: {color: '#cfd3dc', fontSize: 14, fontWeight: '800', marginTop: 16},
+  inputLabel: {
+    color: '#cfd3dc',
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: 16,
+  },
   settingsInput: {
     minHeight: 50,
     borderRadius: 14,
@@ -2392,10 +2954,15 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
     paddingTop: 8,
   },
-  tabButton: {flex: 1, alignItems: 'center', paddingVertical: 8},
-  tabIcon: {color: '#686d7d', fontSize: 26, fontWeight: '800', lineHeight: 28},
-  tabText: {color: '#686d7d', fontWeight: '700', fontSize: 13},
-  tabTextActive: {color: '#1fa2ff'},
+  tabButton: { flex: 1, alignItems: 'center', paddingVertical: 8 },
+  tabIcon: {
+    color: '#686d7d',
+    fontSize: 26,
+    fontWeight: '800',
+    lineHeight: 28,
+  },
+  tabText: { color: '#686d7d', fontWeight: '700', fontSize: 13 },
+  tabTextActive: { color: '#1fa2ff' },
 });
 
 export default App;

@@ -28,6 +28,12 @@ export type AuthUser = {
   fullName: string;
   subscriptionStatus: string;
   subscriptionExpiresAt: string;
+  subscriptionPlanId?: string;
+  subscriptionPlanName?: string;
+  subscriptionPlanNotificationsEnabled?: boolean;
+  subscriptionPlanMode?: string;
+  subscriptionUsageLimit?: number;
+  subscriptionResetPeriod?: string;
 };
 
 export type AuthSession = {
@@ -36,3 +42,21 @@ export type AuthSession = {
 };
 
 export type NotificationSoundType = 'default' | 'beep' | 'silent' | 'custom';
+
+export type SubscriptionPlan = {
+  _id: string;
+  name: string;
+  price: number;
+  periodLabel: string;
+  durationDays: number;
+  usageLimit: number;
+  resetPeriod: string;
+  notificationsEnabled: boolean;
+  notificationMode: string;
+  features: string[];
+  qrImageUrl?: string;
+  confirmCode?: string;
+  contactZaloUrl?: string;
+  isActive: boolean;
+  sortOrder: number;
+};

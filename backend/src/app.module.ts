@@ -7,6 +7,7 @@ import {UsersModule} from './users/users.module';
 import {ZaloGroupsModule} from './zalo-groups/zalo-groups.module';
 import {AdminModule} from './admin/admin.module';
 import {RideHistoryModule} from './ride-history/ride-history.module';
+import {SubscriptionPlansModule} from './subscription-plans/subscription-plans.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import {RideHistoryModule} from './ride-history/ride-history.module';
     SettingsModule,
     ZaloGroupsModule,
     RideHistoryModule,
+    SubscriptionPlansModule,
     AdminModule,
   ],
 })

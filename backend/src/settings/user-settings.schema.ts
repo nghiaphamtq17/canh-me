@@ -4,9 +4,9 @@ import {HydratedDocument, Types} from 'mongoose';
 export type UserSettingsDocument = HydratedDocument<UserSettings>;
 
 export const DEFAULT_USER_SETTINGS = {
-  replyTemplate: 'Em nhận cuốc ạ',
+  replyTemplate: 'Em xác nhận ạ',
   rideSpeechTemplate: '{group}. {message}',
-  includeKeywords: ['cuốc', 'đón', 'trả', 'đi', 'km'],
+  includeKeywords: ['tin', 'đón', 'trả', 'đi', 'km'],
   excludeKeywords: ['hủy', 'huỷ', 'đã nhận', 'full', 'xong'],
   notifyOnRide: true,
   playRideSound: true,

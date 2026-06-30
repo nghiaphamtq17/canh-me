@@ -37,7 +37,7 @@ export function LinkAccountCard({
       <View style={styles.card}>
         <Text style={styles.title}>Liên kết tài khoản để tiếp tục</Text>
         <Text style={styles.desc}>
-          Kết nối tài khoản để có thể nhận cuốc một cách nhanh và hiệu quả nhất.
+          Kết nối tài khoản để có thể phản hồi tin một cách nhanh và hiệu quả nhất.
         </Text>
 
         {qrCode ? (

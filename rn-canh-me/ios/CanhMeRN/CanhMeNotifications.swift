@@ -98,7 +98,7 @@ class CanhMeNotifications: RCTEventEmitter, UIDocumentPickerDelegate {
   static func configureRideActions() {
     let accept = UNNotificationAction(
       identifier: acceptActionIdentifier,
-      title: "Nhận cuốc",
+      title: "Xác nhận",
       options: [.foreground]
     )
     let skip = UNNotificationAction(

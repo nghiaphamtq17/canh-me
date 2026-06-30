@@ -34,6 +34,13 @@ export class AuthController {
           fullName: found.fullName,
           subscriptionStatus: found.subscriptionStatus,
           subscriptionExpiresAt: found.subscriptionExpiresAt,
+          subscriptionPlanId: found.subscriptionPlanId || '',
+          subscriptionPlanName: found.subscriptionPlanName || '',
+          subscriptionPlanNotificationsEnabled:
+            found.subscriptionPlanNotificationsEnabled ?? true,
+          subscriptionPlanMode: found.subscriptionPlanMode || 'full',
+          subscriptionUsageLimit: found.subscriptionUsageLimit || 0,
+          subscriptionResetPeriod: found.subscriptionResetPeriod || 'none',
         }
       : null;
   }

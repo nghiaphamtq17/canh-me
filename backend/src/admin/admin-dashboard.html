@@ -219,6 +219,44 @@
     }
     .status { min-height: 20px; color: var(--yellow); margin-top: 12px; }
     .empty { padding: 30px; text-align: center; color: var(--muted); }
+    .loading-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      place-items: center;
+      background: rgba(5,7,12,.54);
+      backdrop-filter: blur(3px);
+      z-index: 20;
+    }
+    .loading-box {
+      min-width: 220px;
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 18px;
+      background: #171a22;
+      padding: 18px 20px;
+      text-align: center;
+      color: #dce5f4;
+      font-weight: 900;
+      box-shadow: 0 18px 60px rgba(0,0,0,.38);
+    }
+    .plan-grid { display: grid; gap: 14px; }
+    .plan-card {
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 16px;
+      background: rgba(255,255,255,.035);
+      padding: 14px;
+    }
+    .plan-card.inactive { opacity: .62; }
+    .plan-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 10px;
+    }
+    .plan-title { font-weight: 950; font-size: 17px; }
+    .plan-price { color: var(--green); font-weight: 950; margin-top: 4px; }
+    .plan-features { margin: 10px 0 0; padding-left: 18px; color: #c9d2e1; line-height: 1.7; }
     @media (max-width: 1050px) {
       .sidebar { position: static; width: auto; }
       .main { margin-left: 0; }
@@ -268,6 +306,7 @@
       </div>
       <button class="secondary" id="refreshBtn" type="button">Làm mới dữ liệu</button>
       <button class="secondary" id="defaultSettingsBtn" type="button" style="margin-top:10px">Settings mặc định</button>
+      <button class="secondary" id="plansBtn" type="button" style="margin-top:10px">Quản lý gói</button>
       <button class="danger" id="logoutBtn" type="button" style="margin-top:10px">Đăng xuất admin</button>
       <p class="muted" style="line-height:1.6;margin-top:18px">
         Dữ liệu nhóm chỉ hiển thị sau khi user liên kết Zalo và app sync nhóm về backend.
@@ -278,7 +317,7 @@
       <div class="topbar">
         <div>
           <h2>Quản lý hệ thống</h2>
-          <div class="muted">Phản hồi nhanh - nhận cuốc dễ dàng</div>
+          <div class="muted">Phản hồi nhanh - xử lý tin dễ dàng</div>
         </div>
         <span class="badge active">admin123</span>
       </div>
@@ -300,6 +339,9 @@
       </div>
     </main>
   </section>
+  <div class="loading-overlay" id="loadingOverlay">
+    <div class="loading-box">Đang tải dữ liệu...</div>
+  </div>
 
   <script>
     const state = {
@@ -308,22 +350,35 @@
       selectedUserId: '',
       selectedDetail: null,
       defaultSettings: null,
+      plans: [],
+      loadingCount: 0,
     };
 
     const $ = id => document.getElementById(id);
     const api = async (path, options = {}) => {
-      const response = await fetch(path, {
-        ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(state.token ? {Authorization: 'Bearer ' + state.token} : {}),
-          ...(options.headers || {}),
-        },
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || 'Có lỗi xảy ra.');
-      return data;
+      setLoading(true);
+      try {
+        const response = await fetch(path, {
+          ...options,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(state.token ? {Authorization: 'Bearer ' + state.token} : {}),
+            ...(options.headers || {}),
+          },
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || 'Có lỗi xảy ra.');
+        return data;
+      } finally {
+        setLoading(false);
+      }
     };
+
+    function setLoading(value) {
+      state.loadingCount = Math.max(0, state.loadingCount + (value ? 1 : -1));
+      const overlay = $('loadingOverlay');
+      if (overlay) overlay.style.display = state.loadingCount > 0 ? 'grid' : 'none';
+    }
 
     function showApp() {
       $('login').style.display = state.token ? 'none' : 'grid';
@@ -351,13 +406,15 @@
     }
 
     async function loadAll() {
-      const [overview, users, defaultSettings] = await Promise.all([
+      const [overview, users, defaultSettings, plans] = await Promise.all([
         api('/admin/api/overview'),
         api('/admin/api/users'),
         api('/admin/api/default-settings'),
+        api('/admin/api/plans'),
       ]);
       state.users = users;
       state.defaultSettings = defaultSettings;
+      state.plans = plans;
       renderStats(overview);
       renderUsers();
       if (state.selectedUserId) await selectUser(state.selectedUserId);
@@ -407,6 +464,112 @@
       renderDefaultSettings();
     }
 
+    async function showPlans() {
+      state.selectedUserId = '';
+      state.selectedDetail = null;
+      renderUsers();
+      state.plans = await api('/admin/api/plans');
+      renderPlans();
+    }
+
+    function renderPlans(editId = '') {
+      const blank = {
+        name: '',
+        price: 0,
+        periodLabel: 'Tháng',
+        durationDays: 30,
+        usageLimit: 0,
+        resetPeriod: 'month',
+        notificationsEnabled: true,
+        notificationMode: 'full',
+        features: [],
+        qrImageUrl: '',
+        confirmCode: '',
+        contactZaloUrl: '',
+        isActive: true,
+        sortOrder: 100,
+      };
+      const editing = editId
+        ? state.plans.find(plan => String(plan._id) === editId) || blank
+        : blank;
+      $('detailPanel').innerHTML = `
+        <div class="panel-head">
+          <div>
+            <h3>Quản lý gói</h3>
+            <div class="muted">Admin có thể thêm, sửa, xóa gói và gán gói cho từng user.</div>
+          </div>
+          <span class="badge active">${state.plans.length} gói</span>
+        </div>
+        <div class="panel-body">
+          <div class="plan-grid">
+            ${state.plans.map(plan => renderPlanCard(plan)).join('') || '<div class="empty">Chưa có gói nào.</div>'}
+          </div>
+          <h3 style="margin-top:22px">${editId ? 'Sửa gói' : 'Thêm gói mới'}</h3>
+          ${renderPlanForm(editing)}
+          <div class="actions">
+            <button type="button" onclick="savePlan('${editId}')">${editId ? 'Lưu gói' : 'Thêm gói'}</button>
+            ${editId ? '<button class="secondary" type="button" onclick="renderPlans()">Hủy sửa</button>' : ''}
+          </div>
+          <div class="status" id="detailStatus"></div>
+        </div>
+      `;
+    }
+
+    function renderPlanCard(plan) {
+      return `
+        <div class="plan-card ${plan.isActive ? '' : 'inactive'}">
+          <div class="plan-head">
+            <div>
+              <div class="plan-title">${escapeHtml(plan.name)}</div>
+              <div class="plan-price">${formatCurrency(plan.price)}/${escapeHtml(plan.periodLabel || 'Tháng')}</div>
+              <div class="muted">${plan.usageLimit || 0} lượt · reset ${escapeHtml(plan.resetPeriod || 'none')} · ${plan.notificationsEnabled ? 'có thông báo' : 'tắt thông báo'}</div>
+            </div>
+            <span class="badge ${plan.isActive ? 'active' : 'expired'}">${plan.isActive ? 'Đang bật' : 'Đã tắt'}</span>
+          </div>
+          <ul class="plan-features">${(plan.features || []).map(item => '<li>' + escapeHtml(item) + '</li>').join('')}</ul>
+          <div class="actions">
+            <button class="secondary" type="button" onclick="renderPlans('${String(plan._id)}')">Sửa</button>
+            <button class="danger" type="button" onclick="deletePlan('${String(plan._id)}')">Xóa</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPlanForm(plan) {
+      return `
+        <div class="row">
+          <div><label>Tên gói</label><input id="planName" value="${attr(plan.name || '')}" /></div>
+          <div><label>Giá</label><input id="planPrice" type="number" value="${plan.price || 0}" /></div>
+        </div>
+        <div class="row">
+          <div><label>Chu kỳ giá</label><input id="planPeriodLabel" value="${attr(plan.periodLabel || 'Tháng')}" /></div>
+          <div><label>Số ngày hiệu lực</label><input id="planDurationDays" type="number" value="${plan.durationDays || 30}" /></div>
+        </div>
+        <div class="row">
+          <div><label>Số lượt</label><input id="planUsageLimit" type="number" value="${plan.usageLimit || 0}" /></div>
+          <div><label>Reset lượt</label><select id="planResetPeriod">
+            ${['day','month','same_day','none'].map(value => '<option value="' + value + '"' + (value === plan.resetPeriod ? ' selected' : '') + '>' + value + '</option>').join('')}
+          </select></div>
+        </div>
+        <div class="row">
+          <div><label>Chế độ thông báo</label><select id="planNotificationMode">
+            ${['full','floating_button','shortcut_only'].map(value => '<option value="' + value + '"' + (value === plan.notificationMode ? ' selected' : '') + '>' + value + '</option>').join('')}
+          </select></div>
+          <div><label>Thứ tự</label><input id="planSortOrder" type="number" value="${plan.sortOrder || 0}" /></div>
+        </div>
+        <label>Mô tả tính năng, mỗi dòng một ý</label>
+        <textarea id="planFeatures">${escapeHtml((plan.features || []).join('\n'))}</textarea>
+        <div class="row">
+          <div><label>Ảnh QR chuyển khoản</label><input id="planQrImageUrl" value="${attr(plan.qrImageUrl || '')}" placeholder="https://.../qr.png" /></div>
+          <div><label>Mã xác nhận</label><input id="planConfirmCode" value="${attr(plan.confirmCode || '')}" placeholder="VD: CM-001" /></div>
+        </div>
+        <label>Link Zalo hỗ trợ nâng cấp nhanh</label>
+        <input id="planContactZaloUrl" value="${attr(plan.contactZaloUrl || '')}" placeholder="https://zalo.me/..." />
+        ${switchRow('planNotificationsEnabled', 'Cho phép thông báo với gói này', plan.notificationsEnabled)}
+        ${switchRow('planIsActive', 'Hiển thị gói trên app', plan.isActive)}
+      `;
+    }
+
     function renderDefaultSettings() {
       const settings = state.defaultSettings || {};
       $('detailPanel').innerHTML = `
@@ -453,6 +616,12 @@
                 ${['trial','active','expired'].map(s => '<option value="' + s + '"' + (s === user.subscriptionStatus ? ' selected' : '') + '>' + s + '</option>').join('')}
               </select></div>
             </div>
+            <label>Gói đang dùng</label>
+            <select id="editPlanId">
+              <option value="">Không gán gói</option>
+              ${state.plans.map(plan => '<option value="' + String(plan._id) + '"' + (String(plan._id) === String(user.subscriptionPlanId || '') ? ' selected' : '') + '>' + escapeHtml(plan.name) + ' · ' + formatCurrency(plan.price) + '</option>').join('')}
+            </select>
+            <div class="muted" style="margin-top:8px">Quyền thông báo: ${user.subscriptionPlanNotificationsEnabled ? 'được thông báo' : 'không thông báo'} · ${escapeHtml(user.subscriptionPlanMode || 'full')}</div>
             <label>Hạn sử dụng</label>
             <input id="editExpiresAt" type="datetime-local" value="${toDateInput(user.subscriptionExpiresAt)}" />
             <div class="actions">
@@ -526,7 +695,7 @@
         </div>
         <div class="row">
           <div>
-            <label>Chọn chuông thông báo cuốc</label>
+            <label>Chọn chuông thông báo tin</label>
             <select id="notificationSoundType">
               <option value="default" ${(settings.notificationSoundType || 'default') === 'default' ? 'selected' : ''}>Chuông mặc định của app</option>
               <option value="beep" ${settings.notificationSoundType === 'beep' ? 'selected' : ''}>Bíp</option>
@@ -536,8 +705,8 @@
           </div>
           <div><label>Tên file âm custom trong app bundle</label><input id="notificationSoundName" value="${attr(settings.notificationSoundName || '')}" placeholder="vi-du.caf" /></div>
         </div>
-        ${switchRow('notifyOnRide', 'Push thông báo cuốc', settings.notifyOnRide)}
-        ${switchRow('playRideSound', 'Chuông thông báo cuốc', settings.playRideSound)}
+        ${switchRow('notifyOnRide', 'Push thông báo tin', settings.notifyOnRide)}
+        ${switchRow('playRideSound', 'Chuông thông báo tin', settings.playRideSound)}
         ${switchRow('dedupeNotifications', 'Lọc trùng thông báo', settings.dedupeNotifications)}
         ${switchRow('showImagePreview', 'Hiển thị ảnh', settings.showImagePreview)}
         ${switchRow('showVoiceMessage', 'Hiển thị tin nhắn thoại', settings.showVoiceMessage)}
@@ -567,7 +736,11 @@
 
     function subscriptionSnapshot(snapshot) {
       if (!snapshot) return '—';
-      return `${escapeHtml(snapshot.subscriptionStatus || '—')} · hết hạn ${formatDate(snapshot.subscriptionExpiresAt)}`;
+      return `${escapeHtml(snapshot.subscriptionStatus || '—')} · ${escapeHtml(snapshot.subscriptionPlanName || 'chưa gán gói')} · hết hạn ${formatDate(snapshot.subscriptionExpiresAt)}`;
+    }
+
+    function formatCurrency(value) {
+      return Number(value || 0).toLocaleString('vi-VN') + 'đ';
     }
 
     async function saveUser() {
@@ -579,6 +752,7 @@
           fullName: $('editFullName').value,
           subscriptionStatus: $('editStatus').value,
           subscriptionExpiresAt: expiresAt,
+          subscriptionPlanId: $('editPlanId').value,
         }),
       });
       setDetailStatus('Đã lưu tài khoản.');
@@ -612,6 +786,45 @@
       });
       setDetailStatus('Đã lưu settings mặc định. User mới sẽ dùng bản này.');
       renderDefaultSettings();
+    }
+
+    async function savePlan(planId) {
+      setDetailStatus('Đang lưu gói...');
+      const payload = {
+        name: $('planName').value.trim(),
+        price: Number($('planPrice').value || 0),
+        periodLabel: $('planPeriodLabel').value.trim(),
+        durationDays: Number($('planDurationDays').value || 30),
+        usageLimit: Number($('planUsageLimit').value || 0),
+        resetPeriod: $('planResetPeriod').value,
+        notificationMode: $('planNotificationMode').value,
+        notificationsEnabled: $('planNotificationsEnabled').checked,
+        features: $('planFeatures').value.split('\n').map(item => item.trim()).filter(Boolean),
+        qrImageUrl: $('planQrImageUrl').value.trim(),
+        confirmCode: $('planConfirmCode').value.trim(),
+        contactZaloUrl: $('planContactZaloUrl').value.trim(),
+        isActive: $('planIsActive').checked,
+        sortOrder: Number($('planSortOrder').value || 0),
+      };
+      if (!payload.name) {
+        setDetailStatus('Tên gói không được để trống.');
+        return;
+      }
+      await api(planId ? '/admin/api/plans/' + planId : '/admin/api/plans', {
+        method: planId ? 'PATCH' : 'POST',
+        body: JSON.stringify(payload),
+      });
+      state.plans = await api('/admin/api/plans');
+      renderPlans();
+      setDetailStatus('Đã lưu gói.');
+    }
+
+    async function deletePlan(planId) {
+      if (!confirm('Xóa gói này? User đã gán gói cũ vẫn giữ thông tin hiện tại.')) return;
+      setDetailStatus('Đang xóa gói...');
+      await api('/admin/api/plans/' + planId, {method: 'DELETE'});
+      state.plans = await api('/admin/api/plans');
+      renderPlans();
     }
 
     function collectSettingsPayload() {
@@ -678,6 +891,7 @@
     });
     $('refreshBtn').addEventListener('click', () => loadAll().catch(error => alert(error.message)));
     $('defaultSettingsBtn').addEventListener('click', () => showDefaultSettings().catch(error => alert(error.message)));
+    $('plansBtn').addEventListener('click', () => showPlans().catch(error => alert(error.message)));
     $('search').addEventListener('input', renderUsers);
 
     showApp();

@@ -10,6 +10,10 @@ import {Model, Types} from 'mongoose';
 import {SettingsService} from '../settings/settings.service';
 import {UserSettings} from '../settings/user-settings.schema';
 import {SubscriptionLogsService} from '../subscription-logs/subscription-logs.service';
+import {
+  PlanInput,
+  SubscriptionPlansService,
+} from '../subscription-plans/subscription-plans.service';
 import {User} from '../users/user.schema';
 import {ZaloGroup} from '../zalo-groups/zalo-group.schema';
 
@@ -22,6 +26,7 @@ type AdminUserUpdate = {
   fullName?: string;
   subscriptionStatus?: 'trial' | 'active' | 'expired';
   subscriptionExpiresAt?: string;
+  subscriptionPlanId?: string;
 };
 
 type AdminSettingsUpdate = Partial<{
@@ -57,6 +62,7 @@ export class AdminService {
     @InjectModel(ZaloGroup.name) private readonly groupModel: Model<ZaloGroup>,
     private readonly settingsService: SettingsService,
     private readonly subscriptionLogs: SubscriptionLogsService,
+    private readonly subscriptionPlans: SubscriptionPlansService,
     private readonly config: ConfigService,
   ) {}
 
@@ -131,6 +137,11 @@ export class AdminService {
       fullName: user.fullName,
       subscriptionStatus: user.subscriptionStatus,
       subscriptionExpiresAt: user.subscriptionExpiresAt,
+      subscriptionPlanId: user.subscriptionPlanId || '',
+      subscriptionPlanName: user.subscriptionPlanName || '',
+      subscriptionPlanNotificationsEnabled:
+        user.subscriptionPlanNotificationsEnabled ?? true,
+      subscriptionPlanMode: user.subscriptionPlanMode || 'full',
       createdAt: (user as {createdAt?: Date}).createdAt,
       totalGroups: statsByUser.get(String(user._id))?.totalGroups ?? 0,
       watchingGroups: statsByUser.get(String(user._id))?.watchingGroups ?? 0,
@@ -165,6 +176,13 @@ export class AdminService {
         fullName: user.fullName,
         subscriptionStatus: user.subscriptionStatus,
         subscriptionExpiresAt: user.subscriptionExpiresAt,
+        subscriptionPlanId: user.subscriptionPlanId || '',
+        subscriptionPlanName: user.subscriptionPlanName || '',
+        subscriptionPlanNotificationsEnabled:
+          user.subscriptionPlanNotificationsEnabled ?? true,
+        subscriptionPlanMode: user.subscriptionPlanMode || 'full',
+        subscriptionUsageLimit: user.subscriptionUsageLimit || 0,
+        subscriptionResetPeriod: user.subscriptionResetPeriod || 'none',
         createdAt: (user as {createdAt?: Date}).createdAt,
         updatedAt: (user as {updatedAt?: Date}).updatedAt,
       },
@@ -204,6 +222,25 @@ export class AdminService {
     if (input.subscriptionExpiresAt) {
       update.subscriptionExpiresAt = new Date(input.subscriptionExpiresAt);
     }
+    if (typeof input.subscriptionPlanId === 'string') {
+      if (input.subscriptionPlanId) {
+        const plan = await this.subscriptionPlans.findById(input.subscriptionPlanId);
+        update.subscriptionPlanId = String(plan._id);
+        update.subscriptionPlanName = plan.name;
+        update.subscriptionPlanNotificationsEnabled =
+          plan.notificationsEnabled ?? true;
+        update.subscriptionPlanMode = plan.notificationMode || 'full';
+        update.subscriptionUsageLimit = plan.usageLimit || 0;
+        update.subscriptionResetPeriod = plan.resetPeriod || 'none';
+      } else {
+        update.subscriptionPlanId = '';
+        update.subscriptionPlanName = '';
+        update.subscriptionPlanNotificationsEnabled = true;
+        update.subscriptionPlanMode = 'full';
+        update.subscriptionUsageLimit = 0;
+        update.subscriptionResetPeriod = 'none';
+      }
+    }
     const user = await this.userModel
       .findByIdAndUpdate(ownerId, {$set: update}, {new: true})
       .lean()
@@ -212,7 +249,8 @@ export class AdminService {
     const changedSubscription =
       before.subscriptionStatus !== user.subscriptionStatus
       || new Date(before.subscriptionExpiresAt).getTime()
-        !== new Date(user.subscriptionExpiresAt).getTime();
+        !== new Date(user.subscriptionExpiresAt).getTime()
+      || (before.subscriptionPlanId || '') !== (user.subscriptionPlanId || '');
     if (changedSubscription) {
       await this.subscriptionLogs.create({
         userId: ownerId,
@@ -223,10 +261,12 @@ export class AdminService {
         before: {
           subscriptionStatus: before.subscriptionStatus,
           subscriptionExpiresAt: before.subscriptionExpiresAt,
+          subscriptionPlanName: before.subscriptionPlanName,
         },
         after: {
           subscriptionStatus: user.subscriptionStatus,
           subscriptionExpiresAt: user.subscriptionExpiresAt,
+          subscriptionPlanName: user.subscriptionPlanName,
         },
       });
     }
@@ -252,6 +292,22 @@ export class AdminService {
 
   updateDefaultSettings(input: AdminSettingsUpdate) {
     return this.settingsService.updateDefaultSettings(input);
+  }
+
+  listPlans() {
+    return this.subscriptionPlans.list(false);
+  }
+
+  createPlan(input: PlanInput) {
+    return this.subscriptionPlans.create(input);
+  }
+
+  updatePlan(planId: string, input: PlanInput) {
+    return this.subscriptionPlans.update(planId, input);
+  }
+
+  removePlan(planId: string) {
+    return this.subscriptionPlans.remove(planId);
   }
 
   async updateGroup(userId: string, zaloGroupId: string, input: {isWatching?: boolean}) {

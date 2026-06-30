@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Alert,
   Modal,
   Pressable,
   StyleSheet,
@@ -8,26 +9,43 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import type {NotificationSoundType} from '../domain/types';
+import type { NotificationSoundType } from '../domain/types';
 
 export function SettingSwitchRow({
   title,
   value,
   onValueChange,
   info = false,
+  infoText,
   titleStyle,
 }: {
   title: string;
   value: boolean;
   onValueChange: (value: boolean) => void;
   info?: boolean;
+  infoText?: string;
   titleStyle?: object;
 }) {
   return (
     <View style={styles.settingRow}>
       <View style={styles.settingTitleRow}>
         <Text style={[styles.settingTitle, titleStyle]}>{title}</Text>
-        {info ? <Text style={styles.infoIcon}>i</Text> : null}
+        {info ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${title} info`}
+            hitSlop={8}
+            onPress={() =>
+              Alert.alert(
+                title,
+                infoText ||
+                  'Tùy chọn này ảnh hưởng đến cách app xử lý thông báo.',
+              )
+            }
+          >
+            <Text style={styles.infoIcon}>i</Text>
+          </Pressable>
+        ) : null}
       </View>
       <Switch value={value} onValueChange={onValueChange} />
     </View>
@@ -76,10 +94,10 @@ export function SoundSelectModal({
   }> = [
     {
       value: 'default',
-      title: 'Chuông mặc định của app',
+      title: 'Mặc định',
       desc: 'Dùng âm thanh đã lưu sẵn trong app.',
     },
-    {value: 'beep', title: 'Bíp', desc: 'Âm bíp ngắn, dễ nhận biết.'},
+    { value: 'beep', title: 'Bíp', desc: 'Âm bíp ngắn, dễ nhận biết.' },
     {
       value: 'silent',
       title: 'Tắt âm',
@@ -97,25 +115,27 @@ export function SoundSelectModal({
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}>
+      onRequestClose={onClose}
+    >
       <Pressable style={styles.modalBackdrop} onPress={onClose}>
         <Pressable
           style={styles.soundSelectSheet}
-          onPress={event => event.stopPropagation()}>
-          <Text style={styles.soundSelectTitle}>Chọn chuông thông báo cuốc</Text>
+          onPress={event => event.stopPropagation()}
+        >
+          <Text style={styles.soundSelectTitle}>
+            Chọn chuông thông báo tin
+          </Text>
           <Text style={styles.soundSelectDesc}>
-            Chuông này chỉ dùng khi có cuốc mới.
+            Chuông này chỉ dùng khi có tin mới.
           </Text>
           {options.map(option => {
             const active = option.value === selected;
             return (
               <Pressable
                 key={option.value}
-                style={[
-                  styles.soundOption,
-                  active && styles.soundOptionActive,
-                ]}
-                onPress={() => onSelect(option.value)}>
+                style={[styles.soundOption, active && styles.soundOptionActive]}
+                onPress={() => onSelect(option.value)}
+              >
                 <View style={styles.soundOptionTextWrap}>
                   <Text style={styles.soundOptionTitle}>{option.title}</Text>
                   <Text style={styles.soundOptionDesc}>{option.desc}</Text>
@@ -156,7 +176,7 @@ export function DotSlider({
   return (
     <View style={styles.dotSliderRow}>
       <View style={styles.dotTrack}>
-        {Array.from({length: count}).map((_, index) => (
+        {Array.from({ length: count }).map((_, index) => (
           <Pressable
             key={index}
             style={[
@@ -174,35 +194,137 @@ export function DotSlider({
 }
 
 export function KeywordEditor({
+  title,
+  infoText,
   value,
   onChangeText,
   placeholder,
 }: {
+  title: string;
+  infoText: string;
   value: string;
   onChangeText: (value: string) => void;
   placeholder: string;
 }) {
+  const [draft, setDraft] = React.useState('');
+  const [editingIndex, setEditingIndex] = React.useState<number | null>(null);
+  const keywords = React.useMemo(
+    () =>
+      value
+        .split(',')
+        .map(item => item.trim())
+        .filter(Boolean),
+    [value],
+  );
+
+  function saveKeywords(nextKeywords: string[]) {
+    onChangeText(nextKeywords.join(', '));
+  }
+
+  function commitDraft() {
+    const keyword = draft.trim();
+    if (!keyword) return;
+
+    const nextKeywords = [...keywords];
+    if (editingIndex === null) {
+      if (
+        !nextKeywords.some(item => item.toLowerCase() === keyword.toLowerCase())
+      ) {
+        nextKeywords.push(keyword);
+      }
+    } else {
+      nextKeywords[editingIndex] = keyword;
+    }
+
+    saveKeywords(nextKeywords);
+    setDraft('');
+    setEditingIndex(null);
+  }
+
+  function editKeyword(index: number) {
+    setDraft(keywords[index]);
+    setEditingIndex(index);
+  }
+
+  function removeKeyword(index: number) {
+    saveKeywords(keywords.filter((_, itemIndex) => itemIndex !== index));
+    if (editingIndex === index) {
+      setDraft('');
+      setEditingIndex(null);
+    }
+  }
+
   return (
     <View style={styles.keywordEditor}>
-      <TextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor="#777d8d"
-        style={styles.keywordInput}
-        multiline
-      />
-      <View style={styles.keywordButtons}>
-        <Pressable style={styles.roundAction}>
-          <Text style={styles.roundActionText}>＋</Text>
-        </Pressable>
-        <Pressable style={styles.roundAction}>
-          <Text style={styles.roundActionText}>▣</Text>
-        </Pressable>
-        <Pressable style={styles.roundAction}>
-          <Text style={styles.roundActionText}>☷</Text>
+      <View style={styles.keywordHeader}>
+        <Text style={styles.keywordTitle}>{title}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${title} info`}
+          hitSlop={8}
+          onPress={() => Alert.alert(title, infoText)}
+        >
+          <Text style={styles.infoIcon}>i</Text>
         </Pressable>
       </View>
+
+      <View style={styles.keywordInputRow}>
+        <TextInput
+          value={draft}
+          onChangeText={setDraft}
+          placeholder={placeholder}
+          placeholderTextColor="#777d8d"
+          style={styles.keywordInput}
+          returnKeyType="done"
+          onSubmitEditing={commitDraft}
+        />
+        <Pressable
+          style={styles.keywordAction}
+          accessibilityRole="button"
+          accessibilityLabel={
+            editingIndex === null ? 'Thêm từ khóa' : 'Lưu từ khóa'
+          }
+          onPress={commitDraft}
+        >
+          <Text style={styles.keywordActionText}>
+            {editingIndex === null ? '+' : '✓'}
+          </Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.keywordChipWrap}>
+        {keywords.length === 0 ? (
+          <Text style={styles.keywordEmpty}>Chưa có từ khóa.</Text>
+        ) : (
+          keywords.map((keyword, index) => (
+            <View
+              key={`${keyword}-${index}`}
+              style={[
+                styles.keywordChip,
+                editingIndex === index && styles.keywordChipEditing,
+              ]}
+            >
+              <Pressable
+                style={styles.keywordChipTextButton}
+                accessibilityRole="button"
+                accessibilityLabel={`Sửa ${keyword}`}
+                onPress={() => editKeyword(index)}
+              >
+                <Text style={styles.keywordChipText}>{keyword}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Xóa ${keyword}`}
+                hitSlop={8}
+                onPress={() => removeKeyword(index)}
+              >
+                <Text style={styles.keywordRemove}>×</Text>
+              </Pressable>
+            </View>
+          ))
+        )}
+      </View>
+      <Text style={styles.keywordHint}>Chạm từ khóa để sửa.</Text>
     </View>
   );
 }
@@ -225,7 +347,7 @@ const styles = StyleSheet.create({
     gap: 10,
     flex: 1,
   },
-  settingTitle: {color: '#e3e3e8', fontSize: 19, flexShrink: 1},
+  settingTitle: { color: '#e3e3e8', fontSize: 19, flexShrink: 1 },
   infoIcon: {
     color: '#1fa2ff',
     borderColor: '#1fa2ff',
@@ -238,9 +360,9 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '900',
   },
-  valueRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  settingValue: {color: '#4397df', fontSize: 18},
-  chevron: {color: '#e1e1e1', fontSize: 42, lineHeight: 42},
+  valueRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  settingValue: { color: '#4397df', fontSize: 18 },
+  chevron: { color: '#e1e1e1', fontSize: 42, lineHeight: 42 },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.72)',
@@ -261,7 +383,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     marginBottom: 2,
   },
-  soundSelectDesc: {color: '#9ba1ad', fontSize: 15, marginBottom: 8},
+  soundSelectDesc: { color: '#9ba1ad', fontSize: 15, marginBottom: 8 },
   soundOption: {
     minHeight: 68,
     borderRadius: 16,
@@ -279,9 +401,9 @@ const styles = StyleSheet.create({
     borderColor: '#1fa2ff',
     backgroundColor: '#102235',
   },
-  soundOptionTextWrap: {flex: 1, gap: 4},
-  soundOptionTitle: {color: '#f5f7fb', fontSize: 17, fontWeight: '900'},
-  soundOptionDesc: {color: '#8f96a4', fontSize: 13, lineHeight: 18},
+  soundOptionTextWrap: { flex: 1, gap: 4 },
+  soundOptionTitle: { color: '#f5f7fb', fontSize: 17, fontWeight: '900' },
+  soundOptionDesc: { color: '#8f96a4', fontSize: 13, lineHeight: 18 },
   soundOptionCheck: {
     width: 30,
     textAlign: 'center',
@@ -299,7 +421,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  uploadSoundButtonText: {color: '#fff', fontSize: 17, fontWeight: '900'},
+  uploadSoundButtonText: { color: '#fff', fontSize: 17, fontWeight: '900' },
   soundCancelButton: {
     minHeight: 50,
     borderRadius: 16,
@@ -307,7 +429,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#2a2d34',
   },
-  soundCancelButtonText: {color: '#e3e3e8', fontSize: 16, fontWeight: '800'},
+  soundCancelButtonText: { color: '#e3e3e8', fontSize: 16, fontWeight: '800' },
   dotSliderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -332,32 +454,92 @@ const styles = StyleSheet.create({
     backgroundColor: '#5c5f66',
     marginBottom: -5,
   },
-  dotActive: {backgroundColor: '#1fa2ff'},
-  dotThumb: {width: 34, height: 34, borderRadius: 17, marginBottom: -18},
-  sliderValue: {width: 48, textAlign: 'right', color: '#e3e3e8', fontSize: 20},
+  dotActive: { backgroundColor: '#1fa2ff' },
+  dotThumb: { width: 34, height: 34, borderRadius: 17, marginBottom: -18 },
+  sliderValue: {
+    width: 48,
+    textAlign: 'right',
+    color: '#e3e3e8',
+    fontSize: 20,
+  },
   keywordEditor: {
     paddingHorizontal: 18,
-    paddingTop: 10,
+    paddingTop: 14,
     paddingBottom: 18,
+    gap: 12,
+  },
+  keywordHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  keywordTitle: {
+    color: '#e3e3e8',
+    fontSize: 17,
+    fontWeight: '900',
+    flexShrink: 1,
+  },
+  keywordInputRow: {
+    minHeight: 48,
+    borderRadius: 16,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: '#2f333d',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 14,
+    paddingRight: 6,
   },
   keywordInput: {
     flex: 1,
-    minHeight: 44,
     color: '#e3e3e8',
-    fontSize: 17,
+    fontSize: 16,
     paddingVertical: 8,
   },
-  keywordButtons: {flexDirection: 'row', gap: 10},
-  roundAction: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#f1f3f6',
+  keywordAction: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#1fa2ff',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  roundActionText: {color: '#168fe4', fontSize: 22, fontWeight: '900'},
+  keywordActionText: { color: '#fff', fontSize: 22, fontWeight: '900' },
+  keywordChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  keywordChip: {
+    minHeight: 38,
+    maxWidth: '100%',
+    borderRadius: 19,
+    backgroundColor: '#20242c',
+    borderWidth: 1,
+    borderColor: '#363c48',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 12,
+    paddingRight: 10,
+    gap: 8,
+  },
+  keywordChipEditing: {
+    borderColor: '#1fa2ff',
+    backgroundColor: '#102235',
+  },
+  keywordChipTextButton: { maxWidth: 220 },
+  keywordChipText: {
+    color: '#f5f7fb',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  keywordRemove: {
+    color: '#9da4b2',
+    fontSize: 22,
+    fontWeight: '900',
+    lineHeight: 24,
+  },
+  keywordEmpty: { color: '#777d8d', fontSize: 14 },
+  keywordHint: { color: '#777d8d', fontSize: 12 },
 });

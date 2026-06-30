@@ -30,12 +30,14 @@ export class SubscriptionLog {
   before?: {
     subscriptionStatus?: string;
     subscriptionExpiresAt?: Date;
+    subscriptionPlanName?: string;
   };
 
   @Prop({type: Object})
   after?: {
     subscriptionStatus?: string;
     subscriptionExpiresAt?: Date;
+    subscriptionPlanName?: string;
   };
 }
 

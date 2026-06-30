@@ -1,23 +1,34 @@
 import React from 'react';
-import {Pressable, StyleSheet, Text} from 'react-native';
-import Svg, {Circle, Path} from 'react-native-svg';
-import type {Tab} from '../domain/types';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
+import type { Tab } from '../domain/types';
 
 export function TabButton({
   label,
   tab,
   activeTab,
   setTab,
+  badgeCount = 0,
 }: {
   label: string;
   tab: Tab;
   activeTab: Tab;
   setTab: (tab: Tab) => void;
+  badgeCount?: number;
 }) {
   const active = tab === activeTab;
+  const showBadge = badgeCount > 0;
+  const badgeLabel = badgeCount > 99 ? '99+' : String(badgeCount);
   return (
     <Pressable style={styles.tabButton} onPress={() => setTab(tab)}>
-      <ApkIcon tab={tab} color={active ? '#1973CE' : '#565D6D'} size={28} />
+      <View style={styles.iconWrap}>
+        <ApkIcon tab={tab} color={active ? '#1973CE' : '#565D6D'} size={28} />
+        {showBadge ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{badgeLabel}</Text>
+          </View>
+        ) : null}
+      </View>
       <Text style={[styles.tabText, active && styles.tabTextActive]}>
         {label}
       </Text>
@@ -25,7 +36,15 @@ export function TabButton({
   );
 }
 
-function ApkIcon({tab, color, size}: {tab: Tab; color: string; size: number}) {
+function ApkIcon({
+  tab,
+  color,
+  size,
+}: {
+  tab: Tab;
+  color: string;
+  size: number;
+}) {
   if (tab === 'watch') {
     return (
       <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -131,19 +150,44 @@ function ApkIcon({tab, color, size}: {tab: Tab; color: string; size: number}) {
         strokeMiterlimit={10}
         strokeLinecap="round"
       />
-      <Circle
-        cx={11.999}
-        cy={12}
-        r={9.46}
-        stroke={color}
-        strokeWidth={2.064}
-      />
+      <Circle cx={11.999} cy={12} r={9.46} stroke={color} strokeWidth={2.064} />
     </Svg>
   );
 }
 
 const styles = StyleSheet.create({
-  tabButton: {flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4},
-  tabText: {color: '#565D6D', fontSize: 12, fontWeight: '800'},
-  tabTextActive: {color: '#1fa2ff'},
+  tabButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  iconWrap: {
+    width: 34,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badge: {
+    position: 'absolute',
+    top: -6,
+    right: -5,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: '#ff3b30',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#1b1c22',
+  },
+  badgeText: {
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '900',
+    lineHeight: 12,
+  },
+  tabText: { color: '#565D6D', fontSize: 12, fontWeight: '800' },
+  tabTextActive: { color: '#1fa2ff' },
 });

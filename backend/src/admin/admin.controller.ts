@@ -7,10 +7,12 @@ import {
   Patch,
   Post,
   Req,
+  Delete,
 } from '@nestjs/common';
 import {Request} from 'express';
 import {existsSync, readFileSync} from 'fs';
 import {join} from 'path';
+import {PlanInput} from '../subscription-plans/subscription-plans.service';
 import {AdminService} from './admin.service';
 
 @Controller('admin')
@@ -70,10 +72,39 @@ export class AdminController {
       fullName?: string;
       subscriptionStatus?: 'trial' | 'active' | 'expired';
       subscriptionExpiresAt?: string;
+      subscriptionPlanId?: string;
     },
   ) {
     this.adminService.assertAdmin(request.headers.authorization);
     return this.adminService.updateUser(userId, body);
+  }
+
+  @Get('api/plans')
+  plans(@Req() request: Request) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.listPlans();
+  }
+
+  @Post('api/plans')
+  createPlan(@Req() request: Request, @Body() body: PlanInput) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.createPlan(body);
+  }
+
+  @Patch('api/plans/:planId')
+  updatePlan(
+    @Req() request: Request,
+    @Param('planId') planId: string,
+    @Body() body: PlanInput,
+  ) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.updatePlan(planId, body);
+  }
+
+  @Delete('api/plans/:planId')
+  removePlan(@Req() request: Request, @Param('planId') planId: string) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.removePlan(planId);
   }
 
   @Patch('api/users/:userId/settings')
