@@ -594,6 +594,7 @@
       const user = detail.user;
       const settings = detail.settings || {};
       const groups = detail.groups || [];
+      const usage = detail.usageSummary || null;
       $('detailPanel').innerHTML = `
         <div class="panel-head">
           <div>
@@ -622,6 +623,12 @@
               ${state.plans.map(plan => '<option value="' + String(plan._id) + '"' + (String(plan._id) === String(user.subscriptionPlanId || '') ? ' selected' : '') + '>' + escapeHtml(plan.name) + ' · ' + formatCurrency(plan.price) + '</option>').join('')}
             </select>
             <div class="muted" style="margin-top:8px">Quyền thông báo: ${user.subscriptionPlanNotificationsEnabled ? 'được thông báo' : 'không thông báo'} · ${escapeHtml(user.subscriptionPlanMode || 'full')}</div>
+            ${usage ? `
+              <div class="log-change">
+                Lượt dùng kỳ này: đã dùng ${usage.used || 0} · giới hạn ${usage.unlimited ? 'không giới hạn' : usage.limit || 0} · còn lại ${usage.unlimited ? 'không giới hạn' : usage.remaining ?? 0}<br />
+                Chu kỳ: ${escapeHtml(usage.resetPeriod || 'none')} · ${escapeHtml(usage.periodKey || '')}
+              </div>
+            ` : ''}
             <label>Hạn sử dụng</label>
             <input id="editExpiresAt" type="datetime-local" value="${toDateInput(user.subscriptionExpiresAt)}" />
             <div class="actions">

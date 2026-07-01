@@ -14,6 +14,7 @@ import {
   PlanInput,
   SubscriptionPlansService,
 } from '../subscription-plans/subscription-plans.service';
+import {SubscriptionUsageService} from '../subscription-usage/subscription-usage.service';
 import {User} from '../users/user.schema';
 import {ZaloGroup} from '../zalo-groups/zalo-group.schema';
 
@@ -63,6 +64,7 @@ export class AdminService {
     private readonly settingsService: SettingsService,
     private readonly subscriptionLogs: SubscriptionLogsService,
     private readonly subscriptionPlans: SubscriptionPlansService,
+    private readonly subscriptionUsage: SubscriptionUsageService,
     private readonly config: ConfigService,
   ) {}
 
@@ -152,7 +154,7 @@ export class AdminService {
     const ownerId = this.toObjectId(userId);
     const user = await this.userModel.findById(ownerId).lean().exec();
     if (!user) throw new NotFoundException('Không tìm thấy tài khoản.');
-    const [settings, groups, subscriptionLogs] = await Promise.all([
+    const [settings, groups, subscriptionLogs, usageSummary] = await Promise.all([
       this.settingsModel
         .findOneAndUpdate(
           {userId: ownerId},
@@ -167,6 +169,7 @@ export class AdminService {
         .lean()
         .exec(),
       this.subscriptionLogs.listByUser(ownerId),
+      this.subscriptionUsage.getSummary(String(ownerId)),
     ]);
 
     return {
@@ -207,6 +210,7 @@ export class AdminService {
         after: log.after,
         createdAt: (log as {createdAt?: Date}).createdAt,
       })),
+      usageSummary,
     };
   }
 

@@ -46,6 +46,7 @@ import type {
   MessagesSubTab,
   NotificationSoundType,
   SubscriptionPlan,
+  SubscriptionUsageSummary,
   Tab,
   ZaloGroup,
   ZaloMessage,
@@ -222,6 +223,11 @@ function App() {
   const [authLoading, setAuthLoading] = useState(false);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
+  const [plansError, setPlansError] = useState('');
+  const [usageSummary, setUsageSummary] =
+    useState<SubscriptionUsageSummary | null>(null);
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageError, setUsageError] = useState('');
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
   const [tab, setTab] = useState<Tab>('watch');
@@ -444,6 +450,7 @@ function App() {
   useEffect(() => {
     if (!authSession) return;
     loadSubscriptionPlans();
+    loadUsageSummary();
   }, [authSession]);
 
   useEffect(() => {
@@ -912,9 +919,25 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoAccept, watchFeed, handledMessageIds, pendingReplyIds]);
 
-  function markMessageHandled(message: ZaloMessage, action: 'take' | 'skip') {
+  async function markMessageHandled(message: ZaloMessage, action: 'take' | 'skip') {
     clearAutoSkipTimer(message.id);
     if (action === 'take') {
+      setPendingReplyIds(current => {
+        const next = new Set(current);
+        next.add(message.id);
+        return next;
+      });
+      try {
+        await consumeUsage(message.id);
+      } catch (error) {
+        setQrStatus(String(error instanceof Error ? error.message : error));
+        setPendingReplyIds(current => {
+          const next = new Set(current);
+          next.delete(message.id);
+          return next;
+        });
+        return;
+      }
       setRideHistory(current => {
         if (current.some(item => item.id === message.id)) return current;
         return [message, ...current].slice(0, 300);
@@ -930,11 +953,6 @@ function App() {
             `Không lưu được lịch sử nhận: ${String(error?.message || error)}`,
           );
         });
-      setPendingReplyIds(current => {
-        const next = new Set(current);
-        next.add(message.id);
-        return next;
-      });
       sendCommand('message:reply', {
         messageId: message.id,
         conversationId: message.conversationId,
@@ -1106,6 +1124,7 @@ function App() {
 
   async function loadSubscriptionPlans() {
     setPlansLoading(true);
+    setPlansError('');
     try {
       const response = await fetch(`${API_BASE_URL}/subscription-plans`);
       const data = await response.json();
@@ -1114,10 +1133,49 @@ function App() {
       }
       setPlans(data as SubscriptionPlan[]);
     } catch (error) {
-      setAuthStatus(String(error instanceof Error ? error.message : error));
+      setPlansError(String(error instanceof Error ? error.message : error));
     } finally {
       setPlansLoading(false);
     }
+  }
+
+  async function loadUsageSummary() {
+    if (!authSession) return;
+    setUsageLoading(true);
+    setUsageError('');
+    try {
+      const response = await fetch(`${API_BASE_URL}/subscription-usage/summary`, {
+        headers: { Authorization: `Bearer ${authSession.accessToken}` },
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message || 'Không tải được số lượt sử dụng.');
+      }
+      setUsageSummary(data as SubscriptionUsageSummary);
+    } catch (error) {
+      setUsageError(String(error instanceof Error ? error.message : error));
+    } finally {
+      setUsageLoading(false);
+    }
+  }
+
+  async function consumeUsage(messageId: string) {
+    if (!authSession) return null;
+    const response = await fetch(`${API_BASE_URL}/subscription-usage/consume`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${authSession.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ messageId }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.message || 'Gói hiện tại không còn lượt sử dụng.');
+    }
+    const summary = data as SubscriptionUsageSummary;
+    setUsageSummary(summary);
+    return summary;
   }
 
   function formatPrice(value: number, periodLabel?: string) {
@@ -1355,6 +1413,7 @@ function App() {
         user={authSession.user}
         plans={plans}
         plansLoading={plansLoading}
+        plansError={plansError}
         selectedPlan={selectedPlan}
         selectedPlanId={selectedPlanId}
         paymentConfirmed={paymentConfirmed}
@@ -1844,9 +1903,16 @@ function App() {
             ).toLocaleDateString('vi-VN')}
             onPress={() => {}}
           />
+          <UsageStatusCard
+            summary={usageSummary}
+            loading={usageLoading}
+            error={usageError}
+            onRetry={loadUsageSummary}
+          />
           <PlanPurchaseSection
             plans={plans}
             loading={plansLoading}
+            error={plansError}
             selectedPlan={selectedPlan}
             selectedPlanId={selectedPlanId}
             paymentConfirmed={paymentConfirmed}
@@ -1877,10 +1943,78 @@ function App() {
   }
 }
 
+function UsageStatusCard({
+  summary,
+  loading,
+  error,
+  onRetry,
+}: {
+  summary: SubscriptionUsageSummary | null;
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+}) {
+  if (loading) {
+    return (
+      <View style={styles.usageCard}>
+        <Text style={styles.usageTitle}>Số lượt sử dụng</Text>
+        <Text style={styles.loadingText}>Đang tải số lượt...</Text>
+      </View>
+    );
+  }
+  if (error) {
+    return (
+      <View style={styles.usageCard}>
+        <Text style={styles.usageTitle}>Số lượt sử dụng</Text>
+        <Text style={styles.errorDesc}>{error}</Text>
+        <Pressable style={styles.retryButton} onPress={onRetry}>
+          <Text style={styles.retryText}>Thử lại</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  if (!summary) {
+    return (
+      <View style={styles.usageCard}>
+        <Text style={styles.usageTitle}>Số lượt sử dụng</Text>
+        <Text style={styles.empty}>Chưa có dữ liệu lượt dùng.</Text>
+      </View>
+    );
+  }
+
+  const limitLabel = summary.unlimited ? 'Không giới hạn' : String(summary.limit);
+  const remainingLabel = summary.unlimited
+    ? 'Không giới hạn'
+    : String(summary.remaining ?? 0);
+  return (
+    <View style={styles.usageCard}>
+      <Text style={styles.usageTitle}>Số lượt sử dụng</Text>
+      <View style={styles.usageGrid}>
+        <View style={styles.usageMetric}>
+          <Text style={styles.usageMetricLabel}>Đã dùng</Text>
+          <Text style={styles.usageMetricValue}>{summary.used}</Text>
+        </View>
+        <View style={styles.usageMetric}>
+          <Text style={styles.usageMetricLabel}>Giới hạn</Text>
+          <Text style={styles.usageMetricValue}>{limitLabel}</Text>
+        </View>
+        <View style={styles.usageMetric}>
+          <Text style={styles.usageMetricLabel}>Còn lại</Text>
+          <Text style={styles.usageMetricValue}>{remainingLabel}</Text>
+        </View>
+      </View>
+      <Text style={styles.usagePeriod}>
+        Chu kỳ: {summary.resetPeriod || 'none'} · {summary.periodKey}
+      </Text>
+    </View>
+  );
+}
+
 function UpgradeExpiredScreen({
   user,
   plans,
   plansLoading,
+  plansError,
   selectedPlan,
   selectedPlanId,
   paymentConfirmed,
@@ -1895,6 +2029,7 @@ function UpgradeExpiredScreen({
   user: AuthUser;
   plans: SubscriptionPlan[];
   plansLoading: boolean;
+  plansError: string;
   selectedPlan: SubscriptionPlan | null;
   selectedPlanId: string;
   paymentConfirmed: boolean;
@@ -1927,6 +2062,7 @@ function UpgradeExpiredScreen({
         <PlanPurchaseSection
           plans={plans}
           loading={plansLoading}
+          error={plansError}
           selectedPlan={selectedPlan}
           selectedPlanId={selectedPlanId}
           paymentConfirmed={paymentConfirmed}
@@ -1948,6 +2084,7 @@ function UpgradeExpiredScreen({
 function PlanPurchaseSection({
   plans,
   loading,
+  error,
   selectedPlan,
   selectedPlanId,
   paymentConfirmed,
@@ -1959,6 +2096,7 @@ function PlanPurchaseSection({
 }: {
   plans: SubscriptionPlan[];
   loading: boolean;
+  error: string;
   selectedPlan: SubscriptionPlan | null;
   selectedPlanId: string;
   paymentConfirmed: boolean;
@@ -1980,8 +2118,21 @@ function PlanPurchaseSection({
         <View style={styles.loadingPanel}>
           <Text style={styles.loadingText}>Đang tải bảng giá...</Text>
         </View>
+      ) : error ? (
+        <View style={styles.errorPanel}>
+          <Text style={styles.errorTitle}>Không tải được bảng giá</Text>
+          <Text style={styles.errorDesc}>{error}</Text>
+          <Pressable style={styles.retryButton} onPress={onRefresh}>
+            <Text style={styles.retryText}>Thử lại</Text>
+          </Pressable>
+        </View>
       ) : plans.length === 0 ? (
-        <Text style={styles.empty}>Chưa có gói nào đang mở bán.</Text>
+        <View style={styles.emptyStatePanel}>
+          <Text style={styles.emptyStateTitle}>Chưa có gói đang mở bán</Text>
+          <Text style={styles.empty}>
+            Admin cần bật ít nhất một gói để user có thể chọn mua.
+          </Text>
+        </View>
       ) : (
         plans.map(plan => (
           <Pressable
@@ -2578,6 +2729,31 @@ const styles = StyleSheet.create({
   accountName: { color: '#fff', fontSize: 22, fontWeight: '900' },
   accountPhone: { color: '#989ba5', marginTop: 6, fontSize: 16 },
   accountNotice: { paddingHorizontal: 18, paddingTop: 14 },
+  usageCard: {
+    padding: 18,
+    borderTopWidth: 1,
+    borderTopColor: '#2d2d31',
+  },
+  usageTitle: { color: '#fff', fontSize: 18, fontWeight: '900', marginBottom: 12 },
+  usageGrid: { flexDirection: 'row', gap: 10 },
+  usageMetric: {
+    flex: 1,
+    minHeight: 74,
+    borderRadius: 12,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: '#303440',
+    padding: 10,
+    justifyContent: 'center',
+  },
+  usageMetricLabel: {
+    color: '#8f96a4',
+    fontSize: 12,
+    fontWeight: '900',
+    marginBottom: 6,
+  },
+  usageMetricValue: { color: '#fff', fontSize: 18, fontWeight: '900' },
+  usagePeriod: { color: '#989ba5', fontSize: 13, marginTop: 10 },
   planSection: {
     padding: 18,
     borderTopWidth: 1,
@@ -2602,6 +2778,34 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   loadingText: { color: '#cfd3dc', fontSize: 16, fontWeight: '800' },
+  errorPanel: {
+    borderRadius: 14,
+    backgroundColor: '#261820',
+    borderWidth: 1,
+    borderColor: '#5a2b3b',
+    padding: 14,
+  },
+  errorTitle: { color: '#ff8aa1', fontSize: 16, fontWeight: '900' },
+  errorDesc: { color: '#f2c4ce', fontSize: 14, lineHeight: 20, marginTop: 6 },
+  retryButton: {
+    alignSelf: 'flex-start',
+    minHeight: 38,
+    borderRadius: 10,
+    backgroundColor: '#3798e8',
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 12,
+  },
+  retryText: { color: '#fff', fontSize: 14, fontWeight: '900' },
+  emptyStatePanel: {
+    borderRadius: 14,
+    backgroundColor: '#111216',
+    borderWidth: 1,
+    borderColor: '#303440',
+    padding: 14,
+  },
+  emptyStateTitle: { color: '#fff', fontSize: 16, fontWeight: '900', marginBottom: 6 },
   planCard: {
     borderRadius: 12,
     borderWidth: 1,

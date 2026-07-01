@@ -60,3 +60,14 @@ export type SubscriptionPlan = {
   isActive: boolean;
   sortOrder: number;
 };
+
+export type SubscriptionUsageSummary = {
+  planId: string;
+  planName: string;
+  resetPeriod: string;
+  periodKey: string;
+  used: number;
+  limit: number;
+  remaining: number | null;
+  unlimited: boolean;
+};
