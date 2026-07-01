@@ -7,6 +7,10 @@ import {ConfigService} from '@nestjs/config';
 import {InjectModel} from '@nestjs/mongoose';
 import {createHmac, timingSafeEqual} from 'crypto';
 import {Model, Types} from 'mongoose';
+import {
+  PaymentConfigInput,
+  PaymentConfigService,
+} from '../payment-config/payment-config.service';
 import {SettingsService} from '../settings/settings.service';
 import {UserSettings} from '../settings/user-settings.schema';
 import {SubscriptionLogsService} from '../subscription-logs/subscription-logs.service';
@@ -61,6 +65,7 @@ export class AdminService {
     @InjectModel(UserSettings.name)
     private readonly settingsModel: Model<UserSettings>,
     @InjectModel(ZaloGroup.name) private readonly groupModel: Model<ZaloGroup>,
+    private readonly paymentConfig: PaymentConfigService,
     private readonly settingsService: SettingsService,
     private readonly subscriptionLogs: SubscriptionLogsService,
     private readonly subscriptionPlans: SubscriptionPlansService,
@@ -88,6 +93,7 @@ export class AdminService {
   }
 
   async overview() {
+    await this.downgradeExpiredSubscriptions();
     const now = new Date();
     const [totalUsers, activeUsers, expiredUsers, linkedGroups, watchingGroups] =
       await Promise.all([
@@ -112,6 +118,7 @@ export class AdminService {
   }
 
   async listUsers() {
+    await this.downgradeExpiredSubscriptions();
     const users = await this.userModel
       .find()
       .sort({createdAt: -1})
@@ -239,8 +246,8 @@ export class AdminService {
       } else {
         update.subscriptionPlanId = '';
         update.subscriptionPlanName = '';
-        update.subscriptionPlanNotificationsEnabled = true;
-        update.subscriptionPlanMode = 'full';
+        update.subscriptionPlanNotificationsEnabled = false;
+        update.subscriptionPlanMode = 'none';
         update.subscriptionUsageLimit = 0;
         update.subscriptionResetPeriod = 'none';
       }
@@ -296,6 +303,36 @@ export class AdminService {
 
   updateDefaultSettings(input: AdminSettingsUpdate) {
     return this.settingsService.updateDefaultSettings(input);
+  }
+
+  getPaymentConfig() {
+    return this.paymentConfig.get();
+  }
+
+  updatePaymentConfig(input: PaymentConfigInput) {
+    return this.paymentConfig.update(input);
+  }
+
+  private downgradeExpiredSubscriptions() {
+    return this.userModel
+      .updateMany(
+        {
+          subscriptionStatus: 'active',
+          subscriptionExpiresAt: {$lte: new Date()},
+        },
+        {
+          $set: {
+            subscriptionStatus: 'trial',
+            subscriptionPlanId: '',
+            subscriptionPlanName: '',
+            subscriptionPlanNotificationsEnabled: false,
+            subscriptionPlanMode: 'none',
+            subscriptionUsageLimit: 0,
+            subscriptionResetPeriod: 'none',
+          },
+        },
+      )
+      .exec();
   }
 
   listPlans() {

@@ -20,7 +20,7 @@ export class SubscriptionPlan {
   @Prop({default: 0, min: 0})
   usageLimit!: number;
 
-  @Prop({default: 'month', enum: ['day', 'month', 'same_day', 'none']})
+  @Prop({default: 'month', enum: ['day', 'week', 'month', 'same_day', 'none']})
   resetPeriod!: string;
 
   @Prop({default: true})
@@ -31,15 +31,6 @@ export class SubscriptionPlan {
 
   @Prop({type: [String], default: []})
   features!: string[];
-
-  @Prop({default: '', trim: true})
-  qrImageUrl!: string;
-
-  @Prop({default: '', trim: true})
-  confirmCode!: string;
-
-  @Prop({default: '', trim: true})
-  contactZaloUrl!: string;
 
   @Prop({default: true})
   isActive!: boolean;

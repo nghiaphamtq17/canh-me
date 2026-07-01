@@ -26,16 +26,16 @@ export class User {
   @Prop({default: '', trim: true})
   subscriptionPlanName!: string;
 
-  @Prop({default: true})
+  @Prop({default: false})
   subscriptionPlanNotificationsEnabled!: boolean;
 
-  @Prop({default: 'full', enum: ['full', 'floating_button', 'shortcut_only']})
+  @Prop({default: 'none', enum: ['full', 'floating_button', 'shortcut_only', 'none']})
   subscriptionPlanMode!: string;
 
   @Prop({default: 0, min: 0})
   subscriptionUsageLimit!: number;
 
-  @Prop({default: 'none', enum: ['day', 'month', 'same_day', 'none']})
+  @Prop({default: 'none', enum: ['day', 'week', 'month', 'same_day', 'none']})
   subscriptionResetPeriod!: string;
 }
 

@@ -27,7 +27,7 @@ export type AuthUser = {
   phone: string;
   fullName: string;
   subscriptionStatus: string;
-  subscriptionExpiresAt: string;
+  subscriptionExpiresAt?: string | null;
   subscriptionPlanId?: string;
   subscriptionPlanName?: string;
   subscriptionPlanNotificationsEnabled?: boolean;
@@ -54,11 +54,14 @@ export type SubscriptionPlan = {
   notificationsEnabled: boolean;
   notificationMode: string;
   features: string[];
+  isActive: boolean;
+  sortOrder: number;
+};
+
+export type PaymentConfig = {
   qrImageUrl?: string;
   confirmCode?: string;
   contactZaloUrl?: string;
-  isActive: boolean;
-  sortOrder: number;
 };
 
 export type SubscriptionUsageSummary = {

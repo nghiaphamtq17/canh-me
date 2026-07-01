@@ -45,6 +45,7 @@ import type {
   AuthUser,
   MessagesSubTab,
   NotificationSoundType,
+  PaymentConfig,
   SubscriptionPlan,
   SubscriptionUsageSummary,
   Tab,
@@ -171,9 +172,19 @@ function getFilterText(item: ZaloMessage) {
 }
 
 function isSubscriptionExpired(user: AuthUser) {
+  if (user.subscriptionStatus === 'trial') return false;
   return (
     user.subscriptionStatus === 'expired' ||
-    new Date(user.subscriptionExpiresAt).getTime() <= Date.now()
+    (user.subscriptionStatus === 'active' &&
+      new Date(user.subscriptionExpiresAt || '').getTime() <= Date.now())
+  );
+}
+
+function canListenForMessages(user: AuthUser) {
+  return (
+    user.subscriptionStatus === 'active' &&
+    !isSubscriptionExpired(user) &&
+    user.subscriptionPlanNotificationsEnabled !== false
   );
 }
 
@@ -186,6 +197,17 @@ function getTabTitle(tab: Tab) {
     account: 'Tài khoản',
   };
   return titles[tab];
+}
+
+function getResetPeriodLabel(value?: string) {
+  const labels: Record<string, string> = {
+    day: 'Theo ngày',
+    week: 'Theo tuần',
+    month: 'Theo tháng',
+    same_day: 'Đến hết ngày',
+    none: 'Không reset',
+  };
+  return labels[value || 'none'] || 'Không reset';
 }
 
 async function saveJson(key: string, value: unknown) {
@@ -224,6 +246,7 @@ function App() {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [plansError, setPlansError] = useState('');
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
   const [usageSummary, setUsageSummary] =
     useState<SubscriptionUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -296,13 +319,14 @@ function App() {
   const messagesRef = useRef<ZaloMessage[]>([]);
   const replyTemplateRef = useRef(replyTemplate);
   const syncedSettingsTokenRef = useRef<string | null>(null);
+  const syncedUserTokenRef = useRef<string | null>(null);
   const lastServerSettingsJsonRef = useRef('');
   const lastSavedSettingsJsonRef = useRef('');
   const settingsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const canUseApp = Boolean(
-    authSession && !isSubscriptionExpired(authSession.user),
+    authSession && canListenForMessages(authSession.user),
   );
 
   const currentSettings = useMemo<StoredSettings>(
@@ -440,17 +464,26 @@ function App() {
     if (!storageLoaded || !authSession) return;
     if (syncedSettingsTokenRef.current === authSession.accessToken) return;
     syncedSettingsTokenRef.current = authSession.accessToken;
+    refreshAuthUser(authSession.accessToken).catch(error => {
+      setAuthStatus(String(error instanceof Error ? error.message : error));
+    });
     syncSettingsFromBackend(authSession.accessToken).catch(error => {
       setAuthStatus(String(error instanceof Error ? error.message : error));
     });
-    // Settings sync should run once per auth token.
+    // Auth/settings sync should run once per auth token.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authSession, storageLoaded]);
 
   useEffect(() => {
     if (!authSession) return;
     loadSubscriptionPlans();
-    loadUsageSummary();
+    if (authSession.user.subscriptionStatus === 'active') {
+      loadUsageSummary();
+    } else {
+      setUsageSummary(null);
+      setUsageError('');
+      setUsageLoading(false);
+    }
   }, [authSession]);
 
   useEffect(() => {
@@ -859,6 +892,7 @@ function App() {
   useEffect(() => {
     if (
       !notifyOnRide ||
+      !canUseApp ||
       !CanhMeNotifications ||
       authSession?.user.subscriptionPlanNotificationsEnabled === false
     ) {
@@ -894,6 +928,7 @@ function App() {
     }
   }, [
     watchFeed,
+    canUseApp,
     notifyOnRide,
     playRideSound,
     notificationSoundType,
@@ -903,13 +938,14 @@ function App() {
   ]);
 
   useEffect(() => {
+    if (!canUseApp) return;
     for (const item of watchFeed) {
       scheduleAutoSkip(item);
     }
-  }, [scheduleAutoSkip, watchFeed]);
+  }, [canUseApp, scheduleAutoSkip, watchFeed]);
 
   useEffect(() => {
-    if (!autoAccept) return;
+    if (!autoAccept || !canUseApp) return;
     for (const item of watchFeed) {
       if (!pendingReplyIds.has(item.id) && !handledMessageIds.has(item.id)) {
         markMessageHandled(item, 'take');
@@ -917,7 +953,7 @@ function App() {
     }
     // Auto accept should react only to new eligible messages and the toggle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoAccept, watchFeed, handledMessageIds, pendingReplyIds]);
+  }, [autoAccept, canUseApp, watchFeed, handledMessageIds, pendingReplyIds]);
 
   async function markMessageHandled(message: ZaloMessage, action: 'take' | 'skip') {
     clearAutoSkipTimer(message.id);
@@ -1132,11 +1168,38 @@ function App() {
         throw new Error(data?.message || 'Không tải được bảng giá.');
       }
       setPlans(data as SubscriptionPlan[]);
+      try {
+        const paymentResponse = await fetch(`${API_BASE_URL}/payment-config`);
+        const paymentData = await paymentResponse.json();
+        setPaymentConfig(
+          paymentResponse.ok ? (paymentData as PaymentConfig) : null,
+        );
+      } catch {
+        setPaymentConfig(null);
+      }
     } catch (error) {
       setPlansError(String(error instanceof Error ? error.message : error));
     } finally {
       setPlansLoading(false);
     }
+  }
+
+  async function refreshAuthUser(accessToken: string) {
+    if (syncedUserTokenRef.current === accessToken) return;
+    syncedUserTokenRef.current = accessToken;
+    const response = await fetch(`${API_BASE_URL}/auth/me`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.message || 'Không tải được tài khoản.');
+    }
+    if (!data) return;
+    setAuthSession(current =>
+      current?.accessToken === accessToken
+        ? {...current, user: data as AuthUser}
+        : current,
+    );
   }
 
   async function loadUsageSummary() {
@@ -1184,8 +1247,8 @@ function App() {
     }`;
   }
 
-  function openFastUpgradeContact(plan: SubscriptionPlan) {
-    const url = plan.contactZaloUrl || 'https://zalo.me/';
+  function openFastUpgradeContact() {
+    const url = paymentConfig?.contactZaloUrl || 'https://zalo.me/';
     Linking.openURL(url).catch(() => {
       setAuthStatus('Không mở được link Zalo hỗ trợ.');
     });
@@ -1417,6 +1480,7 @@ function App() {
         selectedPlan={selectedPlan}
         selectedPlanId={selectedPlanId}
         paymentConfirmed={paymentConfirmed}
+        paymentConfig={paymentConfig}
         status={authStatus}
         formatPrice={formatPrice}
         onSelectPlan={setSelectedPlanId}
@@ -1444,7 +1508,7 @@ function App() {
         </View>
       </View>
 
-      {tab === 'watch' ? (
+      {tab === 'watch' && canUseApp ? (
         <View style={styles.notice}>
           <Text style={styles.noticeText}>
             *Hãy luôn mở ứng dụng để không bỏ lỡ tin nhắn
@@ -1500,6 +1564,21 @@ function App() {
   );
 
   function renderContent() {
+    if (!canUseApp && (tab === 'watch' || tab === 'messages')) {
+      return (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>Cần nâng cấp để lắng nghe</Text>
+          <Text style={styles.empty}>
+            Gói trial chỉ dùng để xem tài khoản và chọn gói nâng cấp. Sau khi
+            admin kích hoạt gói, app mới lắng nghe nhóm và đẩy thông báo.
+          </Text>
+          <Pressable style={styles.primaryButtonWide} onPress={() => setTab('account')}>
+            <Text style={styles.primaryText}>Chọn gói nâng cấp</Text>
+          </Pressable>
+        </View>
+      );
+    }
+
     if (!linked && (tab === 'watch' || tab === 'messages')) {
       return (
         <LinkAccountCard
@@ -1882,8 +1961,13 @@ function App() {
       );
     }
 
+    const isTrial = activeSession.user.subscriptionStatus === 'trial';
     return (
-      <View style={styles.page}>
+      <ScrollView
+        style={styles.page}
+        contentContainerStyle={styles.accountScrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.settingsSection}>
           <View style={styles.accountHeader}>
             <Text style={styles.accountName}>
@@ -1893,22 +1977,37 @@ function App() {
           </View>
           <ValueSettingRow
             title="Gói nâng cấp"
-            value={activeSession.user.subscriptionPlanName || activeSession.user.subscriptionStatus}
+            value={
+              activeSession.user.subscriptionPlanName ||
+              (isTrial ? 'Trial' : activeSession.user.subscriptionStatus)
+            }
             onPress={() => {}}
           />
-          <ValueSettingRow
-            title="Hạn dùng"
-            value={new Date(
-              activeSession.user.subscriptionExpiresAt,
-            ).toLocaleDateString('vi-VN')}
-            onPress={() => {}}
-          />
-          <UsageStatusCard
-            summary={usageSummary}
-            loading={usageLoading}
-            error={usageError}
-            onRetry={loadUsageSummary}
-          />
+          {isTrial ? (
+            <View style={styles.accountNotice}>
+              <Text style={styles.emptyTitle}>Trial chưa mở lắng nghe</Text>
+              <Text style={styles.empty}>
+                Tài khoản trial không có hạn dùng và chưa được lắng nghe nhóm
+                hoặc nhận thông báo. Hãy chọn một gói bên dưới để nâng cấp.
+              </Text>
+            </View>
+          ) : (
+            <>
+              <ValueSettingRow
+                title="Hạn dùng"
+                value={new Date(
+                  activeSession.user.subscriptionExpiresAt || '',
+                ).toLocaleDateString('vi-VN')}
+                onPress={() => {}}
+              />
+              <UsageStatusCard
+                summary={usageSummary}
+                loading={usageLoading}
+                error={usageError}
+                onRetry={loadUsageSummary}
+              />
+            </>
+          )}
           <PlanPurchaseSection
             plans={plans}
             loading={plansLoading}
@@ -1916,11 +2015,12 @@ function App() {
             selectedPlan={selectedPlan}
             selectedPlanId={selectedPlanId}
             paymentConfirmed={paymentConfirmed}
+            paymentConfig={paymentConfig}
             formatPrice={formatPrice}
             onSelectPlan={setSelectedPlanId}
             onRefresh={loadSubscriptionPlans}
             onConfirmPayment={() => setPaymentConfirmed(true)}
-            onContactZalo={openFastUpgradeContact}
+        onContactZalo={openFastUpgradeContact}
           />
           {authStatus ? <Text style={styles.authStatus}>{authStatus}</Text> : null}
           {linked ? (
@@ -1938,7 +2038,7 @@ function App() {
             <Text style={styles.dangerText}>Đăng xuất</Text>
           </Pressable>
         </View>
-      </View>
+      </ScrollView>
     );
   }
 }
@@ -2004,7 +2104,7 @@ function UsageStatusCard({
         </View>
       </View>
       <Text style={styles.usagePeriod}>
-        Chu kỳ: {summary.resetPeriod || 'none'} · {summary.periodKey}
+        Chu kỳ: {getResetPeriodLabel(summary.resetPeriod)} · {summary.periodKey}
       </Text>
     </View>
   );
@@ -2018,6 +2118,7 @@ function UpgradeExpiredScreen({
   selectedPlan,
   selectedPlanId,
   paymentConfirmed,
+  paymentConfig,
   status,
   formatPrice,
   onSelectPlan,
@@ -2033,12 +2134,13 @@ function UpgradeExpiredScreen({
   selectedPlan: SubscriptionPlan | null;
   selectedPlanId: string;
   paymentConfirmed: boolean;
+  paymentConfig: PaymentConfig | null;
   status: string;
   formatPrice: (value: number, periodLabel?: string) => string;
   onSelectPlan: (planId: string) => void;
   onRefreshPlans: () => void;
   onConfirmPayment: () => void;
-  onContactZalo: (plan: SubscriptionPlan) => void;
+  onContactZalo: () => void;
   onLogout: () => void;
 }) {
   return (
@@ -2056,7 +2158,7 @@ function UpgradeExpiredScreen({
         <View style={styles.expiredBox}>
           <Text style={styles.expiredLabel}>Hạn dùng</Text>
           <Text style={styles.expiredValue}>
-            {new Date(user.subscriptionExpiresAt).toLocaleDateString('vi-VN')}
+            {new Date(user.subscriptionExpiresAt || '').toLocaleDateString('vi-VN')}
           </Text>
         </View>
         <PlanPurchaseSection
@@ -2066,6 +2168,7 @@ function UpgradeExpiredScreen({
           selectedPlan={selectedPlan}
           selectedPlanId={selectedPlanId}
           paymentConfirmed={paymentConfirmed}
+          paymentConfig={paymentConfig}
           formatPrice={formatPrice}
           onSelectPlan={onSelectPlan}
           onRefresh={onRefreshPlans}
@@ -2088,6 +2191,7 @@ function PlanPurchaseSection({
   selectedPlan,
   selectedPlanId,
   paymentConfirmed,
+  paymentConfig,
   formatPrice,
   onSelectPlan,
   onRefresh,
@@ -2100,11 +2204,12 @@ function PlanPurchaseSection({
   selectedPlan: SubscriptionPlan | null;
   selectedPlanId: string;
   paymentConfirmed: boolean;
+  paymentConfig: PaymentConfig | null;
   formatPrice: (value: number, periodLabel?: string) => string;
   onSelectPlan: (planId: string) => void;
   onRefresh: () => void;
   onConfirmPayment: () => void;
-  onContactZalo: (plan: SubscriptionPlan) => void;
+  onContactZalo: () => void;
 }) {
   return (
     <View style={styles.planSection}>
@@ -2163,21 +2268,21 @@ function PlanPurchaseSection({
       {selectedPlan ? (
         <View style={styles.paymentBox}>
           <Text style={styles.paymentTitle}>Thanh toán gói {selectedPlan.name}</Text>
-          {selectedPlan.qrImageUrl ? (
+          {paymentConfig?.qrImageUrl ? (
             <Image
-              source={{ uri: selectedPlan.qrImageUrl }}
+              source={{ uri: paymentConfig.qrImageUrl }}
               style={styles.paymentQr}
               resizeMode="contain"
             />
           ) : (
             <View style={styles.qrPlaceholder}>
               <Text style={styles.qrPlaceholderText}>
-                Admin chưa cấu hình ảnh QR chuyển khoản cho gói này.
+                Admin chưa cấu hình ảnh QR chuyển khoản dùng chung.
               </Text>
             </View>
           )}
           <Text style={styles.paymentHint}>
-            Mã xác nhận: {selectedPlan.confirmCode || selectedPlan.name}
+            Mã xác nhận: {paymentConfig?.confirmCode || selectedPlan.name}
           </Text>
           <Pressable style={styles.primaryButtonWide} onPress={onConfirmPayment}>
             <Text style={styles.primaryText}>Tôi đã chuyển khoản thành công</Text>
@@ -2185,7 +2290,7 @@ function PlanPurchaseSection({
           {paymentConfirmed ? (
             <Pressable
               style={styles.warningButton}
-              onPress={() => onContactZalo(selectedPlan)}
+              onPress={onContactZalo}
             >
               <Text style={styles.warningText}>
                 Liên hệ trực tiếp zalo để nâng cấp nhanh hơn
@@ -2450,6 +2555,9 @@ const styles = StyleSheet.create({
   },
   status: { marginTop: 14, color: '#555', textAlign: 'center' },
   page: { flex: 1 },
+  accountScrollContent: {
+    paddingBottom: 120,
+  },
   pageTitle: {
     fontSize: 28,
     color: '#fff',

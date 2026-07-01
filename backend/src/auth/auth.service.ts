@@ -92,6 +92,7 @@ export class AuthService {
     subscriptionResetPeriod?: string;
   }) {
     const userId = user.id || String(user._id);
+    const isTrial = user.subscriptionStatus === 'trial';
     const token = this.jwtService.sign({sub: userId, phone: user.phone});
     return {
       accessToken: token,
@@ -106,10 +107,14 @@ export class AuthService {
         subscriptionPlanId: user.subscriptionPlanId || '',
         subscriptionPlanName: user.subscriptionPlanName || '',
         subscriptionPlanNotificationsEnabled:
-          user.subscriptionPlanNotificationsEnabled ?? true,
-        subscriptionPlanMode: user.subscriptionPlanMode || 'full',
-        subscriptionUsageLimit: user.subscriptionUsageLimit || 0,
-        subscriptionResetPeriod: user.subscriptionResetPeriod || 'none',
+          isTrial ? false : user.subscriptionPlanNotificationsEnabled ?? true,
+        subscriptionPlanMode: isTrial
+          ? 'none'
+          : user.subscriptionPlanMode || 'full',
+        subscriptionUsageLimit: isTrial ? 0 : user.subscriptionUsageLimit || 0,
+        subscriptionResetPeriod: isTrial
+          ? 'none'
+          : user.subscriptionResetPeriod || 'none',
       },
     };
   }

@@ -27,6 +27,7 @@ export class AuthController {
   @Get('me')
   async me(@CurrentUser() user: {sub: string}) {
     const found = await this.usersService.findById(user.sub);
+    const isTrial = found?.subscriptionStatus === 'trial';
     return found
       ? {
           id: found.id,
@@ -37,10 +38,14 @@ export class AuthController {
           subscriptionPlanId: found.subscriptionPlanId || '',
           subscriptionPlanName: found.subscriptionPlanName || '',
           subscriptionPlanNotificationsEnabled:
-            found.subscriptionPlanNotificationsEnabled ?? true,
-          subscriptionPlanMode: found.subscriptionPlanMode || 'full',
-          subscriptionUsageLimit: found.subscriptionUsageLimit || 0,
-          subscriptionResetPeriod: found.subscriptionResetPeriod || 'none',
+            isTrial ? false : found.subscriptionPlanNotificationsEnabled ?? true,
+          subscriptionPlanMode: isTrial
+            ? 'none'
+            : found.subscriptionPlanMode || 'full',
+          subscriptionUsageLimit: isTrial ? 0 : found.subscriptionUsageLimit || 0,
+          subscriptionResetPeriod: isTrial
+            ? 'none'
+            : found.subscriptionResetPeriod || 'none',
         }
       : null;
   }

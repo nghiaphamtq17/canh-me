@@ -63,6 +63,26 @@ export class AdminController {
     return this.adminService.updateDefaultSettings(body);
   }
 
+  @Get('api/payment-config')
+  paymentConfig(@Req() request: Request) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.getPaymentConfig();
+  }
+
+  @Patch('api/payment-config')
+  updatePaymentConfig(
+    @Req() request: Request,
+    @Body()
+    body: {
+      qrImageUrl?: string;
+      confirmCode?: string;
+      contactZaloUrl?: string;
+    },
+  ) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.updatePaymentConfig(body);
+  }
+
   @Patch('api/users/:userId')
   updateUser(
     @Req() request: Request,

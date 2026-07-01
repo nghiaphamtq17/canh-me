@@ -105,6 +105,14 @@ export class SubscriptionUsageService {
     if (resetPeriod === 'day' || resetPeriod === 'same_day') {
       return `${year}-${month}-${day}`;
     }
+    if (resetPeriod === 'week') {
+      const monday = new Date(now);
+      const offset = (monday.getDay() + 6) % 7;
+      monday.setDate(monday.getDate() - offset);
+      const weekMonth = String(monday.getMonth() + 1).padStart(2, '0');
+      const weekDay = String(monday.getDate()).padStart(2, '0');
+      return `${monday.getFullYear()}-W-${weekMonth}-${weekDay}`;
+    }
     if (resetPeriod === 'month') {
       return `${year}-${month}`;
     }

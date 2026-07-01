@@ -18,22 +18,20 @@
       --green: #35c982;
       --red: #ff5c6c;
       --yellow: #f5b742;
+      --surface: #11141b;
     }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      background:
-        radial-gradient(circle at 15% 10%, rgba(0,82,255,.18), transparent 30%),
-        radial-gradient(circle at 85% 0%, rgba(53,201,130,.12), transparent 28%),
-        var(--bg);
+      background: var(--bg);
       color: var(--text);
       min-height: 100vh;
     }
     button, input, select, textarea { font: inherit; }
     button {
       border: 0;
-      border-radius: 12px;
+      border-radius: 10px;
       background: var(--blue);
       color: white;
       font-weight: 800;
@@ -64,7 +62,7 @@
       width: min(430px, 100%);
       background: rgba(23,26,34,.92);
       border: 1px solid rgba(255,255,255,.08);
-      border-radius: 28px;
+      border-radius: 18px;
       padding: 28px;
       box-shadow: 0 24px 90px rgba(0,0,0,.45);
     }
@@ -72,7 +70,7 @@
     .logo {
       width: 54px;
       height: 54px;
-      border-radius: 15px;
+      border-radius: 12px;
       background: #0052ff;
       display: grid;
       place-items: center;
@@ -85,7 +83,7 @@
       position: fixed;
       inset: 0 auto 0 0;
       width: 280px;
-      background: rgba(15,18,25,.86);
+      background: #10131a;
       border-right: 1px solid var(--line);
       backdrop-filter: blur(18px);
       padding: 22px;
@@ -103,14 +101,16 @@
     .muted { color: var(--muted); }
     .grid { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 14px; margin-bottom: 18px; }
     .stat, .panel {
-      background: rgba(23,26,34,.88);
+      background: #171a22;
       border: 1px solid rgba(255,255,255,.08);
-      border-radius: 20px;
-      box-shadow: 0 14px 45px rgba(0,0,0,.22);
+      border-radius: 14px;
+      box-shadow: none;
     }
     .stat { padding: 16px; }
     .stat b { display: block; font-size: 26px; margin-top: 6px; }
     .layout { display: grid; grid-template-columns: 430px 1fr; gap: 18px; align-items: start; }
+    .layout.full { grid-template-columns: 1fr; }
+    .layout.full #userPanel { display: none; }
     .panel { overflow: hidden; }
     .panel-head {
       padding: 16px 18px;
@@ -219,6 +219,35 @@
     }
     .status { min-height: 20px; color: var(--yellow); margin-top: 12px; }
     .empty { padding: 30px; text-align: center; color: var(--muted); }
+    .nav-stack { display: grid; gap: 10px; margin-top: 18px; }
+    .nav-btn {
+      width: 100%;
+      background: transparent;
+      color: #dce4f2;
+      border: 1px solid var(--line);
+      text-align: left;
+      border-radius: 12px;
+    }
+    .nav-btn.active { background: #1b3550; border-color: #2d8cff; color: white; }
+    .screen-title { display: grid; gap: 3px; }
+    .screen-title h2 { margin: 0; font-size: 30px; }
+    .loading-scrim {
+      display: grid;
+      place-items: center;
+      gap: 10px;
+      min-height: 140px;
+      color: #dce5f4;
+      font-weight: 900;
+    }
+    .spinner {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 3px solid rgba(255,255,255,.18);
+      border-top-color: var(--blue-2);
+      animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
     .loading-overlay {
       position: fixed;
       inset: 0;
@@ -257,11 +286,29 @@
     .plan-title { font-weight: 950; font-size: 17px; }
     .plan-price { color: var(--green); font-weight: 950; margin-top: 4px; }
     .plan-features { margin: 10px 0 0; padding-left: 18px; color: #c9d2e1; line-height: 1.7; }
+    .form-section {
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 14px;
+      padding: 14px;
+      background: rgba(255,255,255,.025);
+      margin-top: 16px;
+    }
     @media (max-width: 1050px) {
       .sidebar { position: static; width: auto; }
       .main { margin-left: 0; }
       .grid { grid-template-columns: repeat(2, 1fr); }
       .layout { grid-template-columns: 1fr; }
+      .layout.full #userPanel { display: none; }
+      .topbar { align-items: flex-start; }
+      .row { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .main, .sidebar { padding: 14px; }
+      .grid { grid-template-columns: 1fr; }
+      .panel-head { align-items: flex-start; flex-direction: column; }
+      .topbar h2, .screen-title h2 { font-size: 24px; }
+      .tabs { overflow-x: auto; }
+      .tab { min-width: 118px; }
     }
   </style>
 </head>
@@ -304,10 +351,14 @@
           <p>Admin Dashboard</p>
         </div>
       </div>
-      <button class="secondary" id="refreshBtn" type="button">Làm mới dữ liệu</button>
-      <button class="secondary" id="defaultSettingsBtn" type="button" style="margin-top:10px">Settings mặc định</button>
-      <button class="secondary" id="plansBtn" type="button" style="margin-top:10px">Quản lý gói</button>
-      <button class="danger" id="logoutBtn" type="button" style="margin-top:10px">Đăng xuất admin</button>
+      <div class="nav-stack">
+        <button class="nav-btn active" id="usersBtn" type="button">Tài khoản người dùng</button>
+        <button class="nav-btn" id="plansBtn" type="button">Gói sử dụng</button>
+        <button class="nav-btn" id="paymentBtn" type="button">Thanh toán chung</button>
+        <button class="nav-btn" id="defaultSettingsBtn" type="button">Settings mặc định</button>
+        <button class="secondary" id="refreshBtn" type="button">Làm mới dữ liệu</button>
+        <button class="danger" id="logoutBtn" type="button">Đăng xuất admin</button>
+      </div>
       <p class="muted" style="line-height:1.6;margin-top:18px">
         Dữ liệu nhóm chỉ hiển thị sau khi user liên kết Zalo và app sync nhóm về backend.
       </p>
@@ -316,16 +367,18 @@
     <main class="main">
       <div class="topbar">
         <div>
-          <h2>Quản lý hệ thống</h2>
-          <div class="muted">Phản hồi nhanh - xử lý tin dễ dàng</div>
+          <div class="screen-title">
+            <h2 id="screenTitle">Tài khoản người dùng</h2>
+            <div class="muted" id="screenSubtitle">Theo dõi user, nhóm, settings và trạng thái gói.</div>
+          </div>
         </div>
         <span class="badge active">admin123</span>
       </div>
 
       <div class="grid" id="stats"></div>
 
-      <div class="layout">
-        <section class="panel">
+      <div class="layout" id="mainLayout">
+        <section class="panel" id="userPanel">
           <div class="panel-head">
             <h3>Tài khoản người dùng</h3>
             <input id="search" placeholder="Tìm số điện thoại hoặc tên..." style="max-width:210px" />
@@ -350,34 +403,69 @@
       selectedUserId: '',
       selectedDetail: null,
       defaultSettings: null,
+      paymentConfig: null,
       plans: [],
       loadingCount: 0,
+      screen: 'users',
     };
 
     const $ = id => document.getElementById(id);
     const api = async (path, options = {}) => {
-      setLoading(true);
+      const loadingTarget = options.loadingTarget || 'detailPanel';
+      const fetchOptions = {...options};
+      delete fetchOptions.loadingTarget;
+      setLoading(true, loadingTarget);
       try {
         const response = await fetch(path, {
-          ...options,
+          ...fetchOptions,
           headers: {
             'Content-Type': 'application/json',
             ...(state.token ? {Authorization: 'Bearer ' + state.token} : {}),
-            ...(options.headers || {}),
+            ...(fetchOptions.headers || {}),
           },
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || 'Có lỗi xảy ra.');
         return data;
       } finally {
-        setLoading(false);
+        setLoading(false, loadingTarget);
       }
     };
 
-    function setLoading(value) {
+    function setLoading(value, targetId = 'detailPanel') {
       state.loadingCount = Math.max(0, state.loadingCount + (value ? 1 : -1));
-      const overlay = $('loadingOverlay');
-      if (overlay) overlay.style.display = state.loadingCount > 0 ? 'grid' : 'none';
+      const target = $(targetId);
+      if (!target) return;
+      if (value) {
+        target.dataset.previousHtml = target.innerHTML;
+        target.innerHTML = '<div class="loading-scrim"><div class="spinner"></div><div>Đang tải dữ liệu...</div></div>';
+      } else if (target.dataset.previousHtml) {
+        target.innerHTML = target.dataset.previousHtml;
+        delete target.dataset.previousHtml;
+      }
+    }
+
+    function setScreen(screen, title, subtitle) {
+      state.screen = screen;
+      $('mainLayout').classList.toggle('full', screen !== 'users');
+      $('stats').style.display = screen === 'users' ? 'grid' : 'none';
+      $('screenTitle').textContent = title;
+      $('screenSubtitle').textContent = subtitle;
+      document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+      const active = {
+        users: 'usersBtn',
+        plans: 'plansBtn',
+        payment: 'paymentBtn',
+        defaults: 'defaultSettingsBtn',
+      }[screen];
+      if (active && $(active)) $(active).classList.add('active');
+    }
+
+    function refreshCurrentScreen() {
+      if (state.screen === 'plans') return showPlans();
+      if (state.screen === 'payment') return showPaymentConfig();
+      if (state.screen === 'defaults') return showDefaultSettings();
+      return loadAll();
     }
 
     function showApp() {
@@ -399,18 +487,19 @@
     }
 
     function statusBadge(status, expiresAt) {
-      const expired = expiresAt && new Date(expiresAt).getTime() < Date.now();
+      const expired = status !== 'trial' && expiresAt && new Date(expiresAt).getTime() < Date.now();
       const value = expired ? 'expired' : status;
       const label = value === 'active' ? 'Còn hạn' : value === 'trial' ? 'Dùng thử' : 'Hết hạn';
       return '<span class="badge ' + value + '">' + label + '</span>';
     }
 
     async function loadAll() {
+      setScreen('users', 'Tài khoản người dùng', 'Theo dõi user, nhóm, settings và trạng thái gói.');
       const [overview, users, defaultSettings, plans] = await Promise.all([
-        api('/admin/api/overview'),
-        api('/admin/api/users'),
-        api('/admin/api/default-settings'),
-        api('/admin/api/plans'),
+        api('/admin/api/overview', {loadingTarget: 'stats'}),
+        api('/admin/api/users', {loadingTarget: 'userList'}),
+        api('/admin/api/default-settings', {loadingTarget: 'noop'}),
+        api('/admin/api/plans', {loadingTarget: 'noop'}),
       ]);
       state.users = users;
       state.defaultSettings = defaultSettings;
@@ -450,26 +539,63 @@
     }
 
     async function selectUser(userId) {
+      setScreen('users', 'Tài khoản người dùng', 'Theo dõi user, nhóm, settings và trạng thái gói.');
       state.selectedUserId = userId;
       renderUsers();
-      state.selectedDetail = await api('/admin/api/users/' + userId);
+      state.selectedDetail = await api('/admin/api/users/' + userId, {loadingTarget: 'detailPanel'});
       renderDetail();
     }
 
     async function showDefaultSettings() {
+      setScreen('defaults', 'Settings mặc định', 'Cấu hình được áp dụng cho user mới.');
       state.selectedUserId = '';
       state.selectedDetail = null;
       renderUsers();
-      state.defaultSettings = await api('/admin/api/default-settings');
+      state.defaultSettings = await api('/admin/api/default-settings', {loadingTarget: 'detailPanel'});
       renderDefaultSettings();
     }
 
     async function showPlans() {
+      setScreen('plans', 'Gói sử dụng', 'Quản lý gói bán mới; user đã đăng ký vẫn dùng đến khi hết hạn.');
       state.selectedUserId = '';
       state.selectedDetail = null;
       renderUsers();
-      state.plans = await api('/admin/api/plans');
+      state.plans = await api('/admin/api/plans', {loadingTarget: 'detailPanel'});
       renderPlans();
+    }
+
+    async function showPaymentConfig() {
+      setScreen('payment', 'Thanh toán chung', 'QR, mã xác nhận và link Zalo dùng chung cho mọi gói.');
+      state.selectedUserId = '';
+      state.selectedDetail = null;
+      renderUsers();
+      state.paymentConfig = await api('/admin/api/payment-config', {loadingTarget: 'detailPanel'});
+      renderPaymentConfig();
+    }
+
+    function renderPaymentConfig() {
+      const config = state.paymentConfig || {};
+      $('detailPanel').innerHTML = `
+        <div class="panel-head">
+          <div>
+            <h3>Thanh toán chung</h3>
+            <div class="muted">QR, mã xác nhận và link Zalo dùng chung cho mọi gói.</div>
+          </div>
+          <span class="badge active">GLOBAL</span>
+        </div>
+        <div class="panel-body">
+          <label>Ảnh QR chuyển khoản dùng chung</label>
+          <input id="paymentQrImageUrl" value="${attr(config.qrImageUrl || '')}" placeholder="https://.../qr.png" />
+          <label>Mã xác nhận chuyển khoản</label>
+          <input id="paymentConfirmCode" value="${attr(config.confirmCode || '')}" placeholder="VD: CM-001" />
+          <label>Link Zalo hỗ trợ nâng cấp nhanh</label>
+          <input id="paymentContactZaloUrl" value="${attr(config.contactZaloUrl || '')}" placeholder="https://zalo.me/..." />
+          <div class="actions">
+            <button type="button" onclick="savePaymentConfig()">Lưu thanh toán chung</button>
+          </div>
+          <div class="status" id="detailStatus"></div>
+        </div>
+      `;
     }
 
     function renderPlans(editId = '') {
@@ -483,9 +609,6 @@
         notificationsEnabled: true,
         notificationMode: 'full',
         features: [],
-        qrImageUrl: '',
-        confirmCode: '',
-        contactZaloUrl: '',
         isActive: true,
         sortOrder: 100,
       };
@@ -496,7 +619,7 @@
         <div class="panel-head">
           <div>
             <h3>Quản lý gói</h3>
-            <div class="muted">Admin có thể thêm, sửa, xóa gói và gán gói cho từng user.</div>
+            <div class="muted">Hủy bán chỉ ẩn gói khỏi app. User đã đăng ký vẫn giữ quyền đến khi hết hạn.</div>
           </div>
           <span class="badge active">${state.plans.length} gói</span>
         </div>
@@ -522,14 +645,17 @@
             <div>
               <div class="plan-title">${escapeHtml(plan.name)}</div>
               <div class="plan-price">${formatCurrency(plan.price)}/${escapeHtml(plan.periodLabel || 'Tháng')}</div>
-              <div class="muted">${plan.usageLimit || 0} lượt · reset ${escapeHtml(plan.resetPeriod || 'none')} · ${plan.notificationsEnabled ? 'có thông báo' : 'tắt thông báo'}</div>
+              <div class="muted">${plan.usageLimit || 0} lượt · ${resetPeriodLabel(plan.resetPeriod)} · ${notificationModeLabel(plan.notificationMode)} · ${plan.notificationsEnabled ? 'có thông báo' : 'tắt thông báo'}</div>
             </div>
-            <span class="badge ${plan.isActive ? 'active' : 'expired'}">${plan.isActive ? 'Đang bật' : 'Đã tắt'}</span>
+            <span class="badge ${plan.isActive ? 'active' : 'expired'}">${plan.isActive ? 'Đang bán' : 'Ngừng bán'}</span>
           </div>
+          <div class="muted">${plan.isActive ? 'Đang hiển thị trong bảng giá app.' : 'Đã ẩn khỏi bảng giá app; user cũ vẫn dùng đến hạn.'}</div>
           <ul class="plan-features">${(plan.features || []).map(item => '<li>' + escapeHtml(item) + '</li>').join('')}</ul>
           <div class="actions">
             <button class="secondary" type="button" onclick="renderPlans('${String(plan._id)}')">Sửa</button>
-            <button class="danger" type="button" onclick="deletePlan('${String(plan._id)}')">Xóa</button>
+            ${plan.isActive
+              ? `<button class="danger" type="button" onclick="togglePlanSale('${String(plan._id)}', false)">Hủy bán</button>`
+              : `<button type="button" onclick="togglePlanSale('${String(plan._id)}', true)">Bật bán lại</button>`}
           </div>
         </div>
       `;
@@ -547,24 +673,18 @@
         </div>
         <div class="row">
           <div><label>Số lượt</label><input id="planUsageLimit" type="number" value="${plan.usageLimit || 0}" /></div>
-          <div><label>Reset lượt</label><select id="planResetPeriod">
-            ${['day','month','same_day','none'].map(value => '<option value="' + value + '"' + (value === plan.resetPeriod ? ' selected' : '') + '>' + value + '</option>').join('')}
+          <div><label>Chu kỳ tính lượt</label><select id="planResetPeriod">
+            ${['day','week','month','same_day','none'].map(value => '<option value="' + value + '"' + (value === plan.resetPeriod ? ' selected' : '') + '>' + resetPeriodLabel(value) + '</option>').join('')}
           </select></div>
         </div>
         <div class="row">
           <div><label>Chế độ thông báo</label><select id="planNotificationMode">
-            ${['full','floating_button','shortcut_only'].map(value => '<option value="' + value + '"' + (value === plan.notificationMode ? ' selected' : '') + '>' + value + '</option>').join('')}
+            ${['full','floating_button','shortcut_only'].map(value => '<option value="' + value + '"' + (value === plan.notificationMode ? ' selected' : '') + '>' + notificationModeLabel(value) + '</option>').join('')}
           </select></div>
           <div><label>Thứ tự</label><input id="planSortOrder" type="number" value="${plan.sortOrder || 0}" /></div>
         </div>
         <label>Mô tả tính năng, mỗi dòng một ý</label>
         <textarea id="planFeatures">${escapeHtml((plan.features || []).join('\n'))}</textarea>
-        <div class="row">
-          <div><label>Ảnh QR chuyển khoản</label><input id="planQrImageUrl" value="${attr(plan.qrImageUrl || '')}" placeholder="https://.../qr.png" /></div>
-          <div><label>Mã xác nhận</label><input id="planConfirmCode" value="${attr(plan.confirmCode || '')}" placeholder="VD: CM-001" /></div>
-        </div>
-        <label>Link Zalo hỗ trợ nâng cấp nhanh</label>
-        <input id="planContactZaloUrl" value="${attr(plan.contactZaloUrl || '')}" placeholder="https://zalo.me/..." />
         ${switchRow('planNotificationsEnabled', 'Cho phép thông báo với gói này', plan.notificationsEnabled)}
         ${switchRow('planIsActive', 'Hiển thị gói trên app', plan.isActive)}
       `;
@@ -614,7 +734,7 @@
             <div class="row">
               <div><label>Họ tên</label><input id="editFullName" value="${attr(user.fullName)}" /></div>
               <div><label>Trạng thái nâng cấp</label><select id="editStatus">
-                ${['trial','active','expired'].map(s => '<option value="' + s + '"' + (s === user.subscriptionStatus ? ' selected' : '') + '>' + s + '</option>').join('')}
+                ${['trial','active','expired'].map(s => '<option value="' + s + '"' + (s === user.subscriptionStatus ? ' selected' : '') + '>' + statusLabel(s) + '</option>').join('')}
               </select></div>
             </div>
             <label>Gói đang dùng</label>
@@ -622,11 +742,11 @@
               <option value="">Không gán gói</option>
               ${state.plans.map(plan => '<option value="' + String(plan._id) + '"' + (String(plan._id) === String(user.subscriptionPlanId || '') ? ' selected' : '') + '>' + escapeHtml(plan.name) + ' · ' + formatCurrency(plan.price) + '</option>').join('')}
             </select>
-            <div class="muted" style="margin-top:8px">Quyền thông báo: ${user.subscriptionPlanNotificationsEnabled ? 'được thông báo' : 'không thông báo'} · ${escapeHtml(user.subscriptionPlanMode || 'full')}</div>
+            <div class="muted" style="margin-top:8px">Quyền thông báo: ${user.subscriptionPlanNotificationsEnabled ? 'được thông báo' : 'không thông báo'} · ${notificationModeLabel(user.subscriptionPlanMode || 'none')}</div>
             ${usage ? `
               <div class="log-change">
                 Lượt dùng kỳ này: đã dùng ${usage.used || 0} · giới hạn ${usage.unlimited ? 'không giới hạn' : usage.limit || 0} · còn lại ${usage.unlimited ? 'không giới hạn' : usage.remaining ?? 0}<br />
-                Chu kỳ: ${escapeHtml(usage.resetPeriod || 'none')} · ${escapeHtml(usage.periodKey || '')}
+                Chu kỳ: ${resetPeriodLabel(usage.resetPeriod)} · ${escapeHtml(usage.periodKey || '')}
               </div>
             ` : ''}
             <label>Hạn sử dụng</label>
@@ -750,6 +870,33 @@
       return Number(value || 0).toLocaleString('vi-VN') + 'đ';
     }
 
+    function resetPeriodLabel(value) {
+      return {
+        day: 'Theo ngày',
+        week: 'Theo tuần',
+        month: 'Theo tháng',
+        same_day: 'Đến hết ngày',
+        none: 'Không reset',
+      }[value] || 'Không reset';
+    }
+
+    function notificationModeLabel(value) {
+      return {
+        full: 'Đầy đủ',
+        floating_button: 'Chỉ nút nổi',
+        shortcut_only: 'Chỉ phím tắt',
+        none: 'Không thông báo',
+      }[value] || 'Không thông báo';
+    }
+
+    function statusLabel(value) {
+      return {
+        trial: 'Trial',
+        active: 'Đang hoạt động',
+        expired: 'Hết hạn',
+      }[value] || value || 'Không rõ';
+    }
+
     async function saveUser() {
       setDetailStatus('Đang lưu tài khoản...');
       const expiresAt = $('editExpiresAt').value ? new Date($('editExpiresAt').value).toISOString() : '';
@@ -795,6 +942,20 @@
       renderDefaultSettings();
     }
 
+    async function savePaymentConfig() {
+      setDetailStatus('Đang lưu thanh toán chung...');
+      state.paymentConfig = await api('/admin/api/payment-config', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          qrImageUrl: $('paymentQrImageUrl').value.trim(),
+          confirmCode: $('paymentConfirmCode').value.trim(),
+          contactZaloUrl: $('paymentContactZaloUrl').value.trim(),
+        }),
+      });
+      renderPaymentConfig();
+      setDetailStatus('Đã lưu thanh toán chung.');
+    }
+
     async function savePlan(planId) {
       setDetailStatus('Đang lưu gói...');
       const payload = {
@@ -807,9 +968,6 @@
         notificationMode: $('planNotificationMode').value,
         notificationsEnabled: $('planNotificationsEnabled').checked,
         features: $('planFeatures').value.split('\n').map(item => item.trim()).filter(Boolean),
-        qrImageUrl: $('planQrImageUrl').value.trim(),
-        confirmCode: $('planConfirmCode').value.trim(),
-        contactZaloUrl: $('planContactZaloUrl').value.trim(),
         isActive: $('planIsActive').checked,
         sortOrder: Number($('planSortOrder').value || 0),
       };
@@ -826,12 +984,19 @@
       setDetailStatus('Đã lưu gói.');
     }
 
-    async function deletePlan(planId) {
-      if (!confirm('Xóa gói này? User đã gán gói cũ vẫn giữ thông tin hiện tại.')) return;
-      setDetailStatus('Đang xóa gói...');
-      await api('/admin/api/plans/' + planId, {method: 'DELETE'});
+    async function togglePlanSale(planId, isActive) {
+      const confirmMessage = isActive
+        ? 'Bật bán lại gói này?'
+        : 'Hủy bán gói này? User đã đăng ký vẫn dùng đến khi hết hạn.';
+      if (!confirm(confirmMessage)) return;
+      setDetailStatus(isActive ? 'Đang bật bán lại gói...' : 'Đang hủy bán gói...');
+      await api('/admin/api/plans/' + planId, {
+        method: 'PATCH',
+        body: JSON.stringify({isActive}),
+      });
       state.plans = await api('/admin/api/plans');
       renderPlans();
+      setDetailStatus(isActive ? 'Đã bật bán lại gói.' : 'Đã hủy bán gói. User đã đăng ký vẫn dùng đến khi hết hạn.');
     }
 
     function collectSettingsPayload() {
@@ -896,9 +1061,11 @@
       localStorage.removeItem('zcanh_admin_token');
       showApp();
     });
-    $('refreshBtn').addEventListener('click', () => loadAll().catch(error => alert(error.message)));
+    $('usersBtn').addEventListener('click', () => loadAll().catch(error => alert(error.message)));
+    $('refreshBtn').addEventListener('click', () => refreshCurrentScreen().catch(error => alert(error.message)));
     $('defaultSettingsBtn').addEventListener('click', () => showDefaultSettings().catch(error => alert(error.message)));
     $('plansBtn').addEventListener('click', () => showPlans().catch(error => alert(error.message)));
+    $('paymentBtn').addEventListener('click', () => showPaymentConfig().catch(error => alert(error.message)));
     $('search').addEventListener('input', renderUsers);
 
     showApp();

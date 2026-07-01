@@ -18,12 +18,14 @@ export class UsersService {
     return this.userModel.create(input);
   }
 
-  findByPhone(phone: string): Promise<UserDocument | null> {
-    return this.userModel.findOne({phone}).exec();
+  async findByPhone(phone: string): Promise<UserDocument | null> {
+    const user = await this.userModel.findOne({phone}).exec();
+    return this.normalizeExpiredSubscription(user);
   }
 
-  findById(userId: string | Types.ObjectId): Promise<UserDocument | null> {
-    return this.userModel.findById(userId).exec();
+  async findById(userId: string | Types.ObjectId): Promise<UserDocument | null> {
+    const user = await this.userModel.findById(userId).exec();
+    return this.normalizeExpiredSubscription(user);
   }
 
   renewSubscription(userId: string, days = 30): Promise<UserDocument | null> {
@@ -41,5 +43,33 @@ export class UsersService {
         {new: true},
       )
       .exec();
+  }
+
+  private async normalizeExpiredSubscription(
+    user: UserDocument | null,
+  ): Promise<UserDocument | null> {
+    if (!user) return null;
+    const expiresAt = user.subscriptionExpiresAt
+      ? new Date(user.subscriptionExpiresAt).getTime()
+      : 0;
+    const shouldDowngrade =
+      user.subscriptionStatus !== 'trial' &&
+      user.subscriptionStatus !== 'expired' &&
+      expiresAt > 0 &&
+      expiresAt <= Date.now();
+    const shouldLockTrial =
+      user.subscriptionStatus === 'trial' &&
+      user.subscriptionPlanNotificationsEnabled !== false;
+    if (!shouldDowngrade && !shouldLockTrial) return user;
+
+    user.subscriptionStatus = 'trial';
+    user.subscriptionPlanId = '';
+    user.subscriptionPlanName = '';
+    user.subscriptionPlanNotificationsEnabled = false;
+    user.subscriptionPlanMode = 'none';
+    user.subscriptionUsageLimit = 0;
+    user.subscriptionResetPeriod = 'none';
+    await user.save();
+    return user;
   }
 }

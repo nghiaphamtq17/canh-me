@@ -13,9 +13,6 @@ export type PlanInput = Partial<{
   notificationsEnabled: boolean;
   notificationMode: string;
   features: string[];
-  qrImageUrl: string;
-  confirmCode: string;
-  contactZaloUrl: string;
   isActive: boolean;
   sortOrder: number;
 }>;
@@ -149,9 +146,12 @@ export class SubscriptionPlansService {
     if (!Types.ObjectId.isValid(planId)) {
       throw new NotFoundException('Gói không hợp lệ.');
     }
-    const deleted = await this.planModel.findByIdAndDelete(planId).lean().exec();
-    if (!deleted) throw new NotFoundException('Không tìm thấy gói.');
-    return {ok: true};
+    const plan = await this.planModel
+      .findByIdAndUpdate(planId, {$set: {isActive: false}}, {new: true})
+      .lean()
+      .exec();
+    if (!plan) throw new NotFoundException('Không tìm thấy gói.');
+    return {ok: true, plan};
   }
 
   private async ensureDefaults() {
@@ -165,9 +165,6 @@ export class SubscriptionPlansService {
       ...input,
       name: input.name?.trim(),
       periodLabel: input.periodLabel?.trim(),
-      qrImageUrl: input.qrImageUrl?.trim(),
-      confirmCode: input.confirmCode?.trim(),
-      contactZaloUrl: input.contactZaloUrl?.trim(),
       features: Array.isArray(input.features)
         ? input.features.map(item => String(item).trim()).filter(Boolean)
         : undefined,
