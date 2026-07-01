@@ -12,9 +12,6 @@ export class PaymentConfig {
   qrImageUrl!: string;
 
   @Prop({default: '', trim: true})
-  confirmCode!: string;
-
-  @Prop({default: '', trim: true})
   contactZaloUrl!: string;
 }
 

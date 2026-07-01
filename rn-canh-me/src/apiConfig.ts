@@ -10,3 +10,7 @@ function cleanBaseUrl(value: string) {
 export const API_BASE_URL = __DEV__
   ? cleanBaseUrl(LOCAL_API_BASE_URL)
   : cleanBaseUrl(RELEASE_API_BASE_URL);
+
+export const API_BASE_URLS = __DEV__
+  ? [cleanBaseUrl(LOCAL_API_BASE_URL), cleanBaseUrl(RELEASE_API_BASE_URL)]
+  : [cleanBaseUrl(RELEASE_API_BASE_URL)];

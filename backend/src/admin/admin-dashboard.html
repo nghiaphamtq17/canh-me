@@ -286,6 +286,24 @@
     .plan-title { font-weight: 950; font-size: 17px; }
     .plan-price { color: var(--green); font-weight: 950; margin-top: 4px; }
     .plan-features { margin: 10px 0 0; padding-left: 18px; color: #c9d2e1; line-height: 1.7; }
+    .receipt-grid { display: grid; gap: 14px; }
+    .receipt-card {
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 14px;
+      background: rgba(255,255,255,.03);
+      padding: 14px;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 150px;
+      gap: 14px;
+      align-items: start;
+    }
+    .receipt-image {
+      width: 150px;
+      max-height: 210px;
+      object-fit: contain;
+      background: white;
+      border-radius: 10px;
+    }
     .form-section {
       border: 1px solid rgba(255,255,255,.08);
       border-radius: 14px;
@@ -309,6 +327,8 @@
       .topbar h2, .screen-title h2 { font-size: 24px; }
       .tabs { overflow-x: auto; }
       .tab { min-width: 118px; }
+      .receipt-card { grid-template-columns: 1fr; }
+      .receipt-image { width: 100%; max-height: 320px; }
     }
   </style>
 </head>
@@ -355,6 +375,7 @@
         <button class="nav-btn active" id="usersBtn" type="button">Tài khoản người dùng</button>
         <button class="nav-btn" id="plansBtn" type="button">Gói sử dụng</button>
         <button class="nav-btn" id="paymentBtn" type="button">Thanh toán chung</button>
+        <button class="nav-btn" id="receiptsBtn" type="button">Biên lai thanh toán</button>
         <button class="nav-btn" id="defaultSettingsBtn" type="button">Settings mặc định</button>
         <button class="secondary" id="refreshBtn" type="button">Làm mới dữ liệu</button>
         <button class="danger" id="logoutBtn" type="button">Đăng xuất admin</button>
@@ -404,6 +425,7 @@
       selectedDetail: null,
       defaultSettings: null,
       paymentConfig: null,
+      paymentReceipts: [],
       plans: [],
       loadingCount: 0,
       screen: 'users',
@@ -456,6 +478,7 @@
         users: 'usersBtn',
         plans: 'plansBtn',
         payment: 'paymentBtn',
+        receipts: 'receiptsBtn',
         defaults: 'defaultSettingsBtn',
       }[screen];
       if (active && $(active)) $(active).classList.add('active');
@@ -464,6 +487,7 @@
     function refreshCurrentScreen() {
       if (state.screen === 'plans') return showPlans();
       if (state.screen === 'payment') return showPaymentConfig();
+      if (state.screen === 'receipts') return showPaymentReceipts();
       if (state.screen === 'defaults') return showDefaultSettings();
       return loadAll();
     }
@@ -565,7 +589,7 @@
     }
 
     async function showPaymentConfig() {
-      setScreen('payment', 'Thanh toán chung', 'QR, mã xác nhận và link Zalo dùng chung cho mọi gói.');
+      setScreen('payment', 'Thanh toán chung', 'QR và link Zalo dùng chung cho mọi gói.');
       state.selectedUserId = '';
       state.selectedDetail = null;
       renderUsers();
@@ -579,21 +603,62 @@
         <div class="panel-head">
           <div>
             <h3>Thanh toán chung</h3>
-            <div class="muted">QR, mã xác nhận và link Zalo dùng chung cho mọi gói.</div>
+            <div class="muted">Khách chuyển khoản theo QR, nội dung gồm tên gói và SĐT tài khoản.</div>
           </div>
           <span class="badge active">GLOBAL</span>
         </div>
         <div class="panel-body">
           <label>Ảnh QR chuyển khoản dùng chung</label>
           <input id="paymentQrImageUrl" value="${attr(config.qrImageUrl || '')}" placeholder="https://.../qr.png" />
-          <label>Mã xác nhận chuyển khoản</label>
-          <input id="paymentConfirmCode" value="${attr(config.confirmCode || '')}" placeholder="VD: CM-001" />
           <label>Link Zalo hỗ trợ nâng cấp nhanh</label>
           <input id="paymentContactZaloUrl" value="${attr(config.contactZaloUrl || '')}" placeholder="https://zalo.me/..." />
           <div class="actions">
             <button type="button" onclick="savePaymentConfig()">Lưu thanh toán chung</button>
           </div>
           <div class="status" id="detailStatus"></div>
+        </div>
+      `;
+    }
+
+    async function showPaymentReceipts() {
+      setScreen('receipts', 'Biên lai thanh toán', 'Ảnh chuyển khoản user gửi sau khi chọn gói.');
+      state.selectedUserId = '';
+      state.selectedDetail = null;
+      renderUsers();
+      state.paymentReceipts = await api('/admin/api/payment-receipts', {loadingTarget: 'detailPanel'});
+      renderPaymentReceipts();
+    }
+
+    function renderPaymentReceipts() {
+      $('detailPanel').innerHTML = `
+        <div class="panel-head">
+          <div>
+            <h3>Biên lai thanh toán</h3>
+            <div class="muted">Đối chiếu SĐT, gói và ảnh chuyển khoản trước khi nâng cấp.</div>
+          </div>
+          <button class="secondary" type="button" onclick="showPaymentReceipts()">Làm mới</button>
+        </div>
+        <div class="panel-body">
+          <div class="receipt-grid">
+            ${state.paymentReceipts.map(receipt => renderReceiptCard(receipt)).join('') || '<div class="empty">Chưa có biên lai nào.</div>'}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderReceiptCard(receipt) {
+      return `
+        <div class="receipt-card">
+          <div>
+            <div class="plan-title">${escapeHtml(receipt.planName || '')}</div>
+            <div class="plan-price">${formatCurrency(receipt.planPrice || 0)}</div>
+            <div class="muted">User: ${escapeHtml(receipt.userFullName || '')} · ${escapeHtml(receipt.userPhone || '')}</div>
+            <div class="muted">Gửi lúc: ${formatDate(receipt.createdAt)}</div>
+            ${receipt.note ? `<div class="log-change">${escapeHtml(receipt.note)}</div>` : ''}
+          </div>
+          <a href="${attr(receipt.receiptImageDataUrl || '')}" target="_blank" rel="noreferrer">
+            <img class="receipt-image" src="${attr(receipt.receiptImageDataUrl || '')}" alt="Biên lai chuyển khoản" />
+          </a>
         </div>
       `;
     }
@@ -737,11 +802,20 @@
                 ${['trial','active','expired'].map(s => '<option value="' + s + '"' + (s === user.subscriptionStatus ? ' selected' : '') + '>' + statusLabel(s) + '</option>').join('')}
               </select></div>
             </div>
-            <label>Gói đang dùng</label>
-            <select id="editPlanId">
-              <option value="">Không gán gói</option>
-              ${state.plans.map(plan => '<option value="' + String(plan._id) + '"' + (String(plan._id) === String(user.subscriptionPlanId || '') ? ' selected' : '') + '>' + escapeHtml(plan.name) + ' · ' + formatCurrency(plan.price) + '</option>').join('')}
-            </select>
+            <div class="row">
+              <div>
+                <label>Gói nâng cấp</label>
+                <select id="editPlanId" onchange="applySelectedPlanDefaults()">
+                  <option value="">Không gán gói</option>
+                  ${state.plans.map(plan => '<option value="' + String(plan._id) + '"' + (String(plan._id) === String(user.subscriptionPlanId || '') ? ' selected' : '') + '>' + escapeHtml(plan.name) + ' · ' + formatCurrency(plan.price) + (plan.isActive ? '' : ' · ngừng bán') + '</option>').join('')}
+                </select>
+              </div>
+              <div>
+                <label>Thao tác nhanh</label>
+                <button class="secondary" type="button" onclick="applySelectedPlanDefaults()">Áp dụng gói đã chọn</button>
+              </div>
+            </div>
+            <div class="muted" style="margin-top:8px">Chọn gói sẽ tự chuyển trạng thái sang Đang hoạt động và đặt hạn dùng theo số ngày hiệu lực của gói.</div>
             <div class="muted" style="margin-top:8px">Quyền thông báo: ${user.subscriptionPlanNotificationsEnabled ? 'được thông báo' : 'không thông báo'} · ${notificationModeLabel(user.subscriptionPlanMode || 'none')}</div>
             ${usage ? `
               <div class="log-change">
@@ -897,8 +971,30 @@
       }[value] || value || 'Không rõ';
     }
 
+    function applySelectedPlanDefaults() {
+      const planId = $('editPlanId')?.value || '';
+      if (!planId) {
+        $('editStatus').value = 'trial';
+        return;
+      }
+      const plan = state.plans.find(item => String(item._id) === String(planId));
+      $('editStatus').value = 'active';
+      const currentExpiresAt = $('editExpiresAt').value
+        ? new Date($('editExpiresAt').value)
+        : null;
+      if (!currentExpiresAt || currentExpiresAt.getTime() <= Date.now()) {
+        const date = new Date();
+        date.setDate(date.getDate() + Number(plan?.durationDays || 30));
+        $('editExpiresAt').value = toDateInput(date);
+      }
+    }
+
     async function saveUser() {
       setDetailStatus('Đang lưu tài khoản...');
+      if ($('editStatus').value === 'active' && !$('editPlanId').value) {
+        setDetailStatus('Hãy chọn gói nâng cấp trước khi đặt user Đang hoạt động.');
+        return;
+      }
       const expiresAt = $('editExpiresAt').value ? new Date($('editExpiresAt').value).toISOString() : '';
       state.selectedDetail = await api('/admin/api/users/' + state.selectedUserId, {
         method: 'PATCH',
@@ -948,7 +1044,6 @@
         method: 'PATCH',
         body: JSON.stringify({
           qrImageUrl: $('paymentQrImageUrl').value.trim(),
-          confirmCode: $('paymentConfirmCode').value.trim(),
           contactZaloUrl: $('paymentContactZaloUrl').value.trim(),
         }),
       });
@@ -1066,6 +1161,7 @@
     $('defaultSettingsBtn').addEventListener('click', () => showDefaultSettings().catch(error => alert(error.message)));
     $('plansBtn').addEventListener('click', () => showPlans().catch(error => alert(error.message)));
     $('paymentBtn').addEventListener('click', () => showPaymentConfig().catch(error => alert(error.message)));
+    $('receiptsBtn').addEventListener('click', () => showPaymentReceipts().catch(error => alert(error.message)));
     $('search').addEventListener('input', renderUsers);
 
     showApp();

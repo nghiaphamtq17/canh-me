@@ -11,6 +11,7 @@ import {
   PaymentConfigInput,
   PaymentConfigService,
 } from '../payment-config/payment-config.service';
+import {PaymentReceiptsService} from '../payment-receipts/payment-receipts.service';
 import {SettingsService} from '../settings/settings.service';
 import {UserSettings} from '../settings/user-settings.schema';
 import {SubscriptionLogsService} from '../subscription-logs/subscription-logs.service';
@@ -66,6 +67,7 @@ export class AdminService {
     private readonly settingsModel: Model<UserSettings>,
     @InjectModel(ZaloGroup.name) private readonly groupModel: Model<ZaloGroup>,
     private readonly paymentConfig: PaymentConfigService,
+    private readonly paymentReceipts: PaymentReceiptsService,
     private readonly settingsService: SettingsService,
     private readonly subscriptionLogs: SubscriptionLogsService,
     private readonly subscriptionPlans: SubscriptionPlansService,
@@ -233,6 +235,7 @@ export class AdminService {
     if (input.subscriptionExpiresAt) {
       update.subscriptionExpiresAt = new Date(input.subscriptionExpiresAt);
     }
+    let selectedPlanDurationDays = 0;
     if (typeof input.subscriptionPlanId === 'string') {
       if (input.subscriptionPlanId) {
         const plan = await this.subscriptionPlans.findById(input.subscriptionPlanId);
@@ -243,6 +246,10 @@ export class AdminService {
         update.subscriptionPlanMode = plan.notificationMode || 'full';
         update.subscriptionUsageLimit = plan.usageLimit || 0;
         update.subscriptionResetPeriod = plan.resetPeriod || 'none';
+        selectedPlanDurationDays = plan.durationDays || 30;
+        if (input.subscriptionStatus !== 'expired') {
+          update.subscriptionStatus = 'active';
+        }
       } else {
         update.subscriptionPlanId = '';
         update.subscriptionPlanName = '';
@@ -250,6 +257,20 @@ export class AdminService {
         update.subscriptionPlanMode = 'none';
         update.subscriptionUsageLimit = 0;
         update.subscriptionResetPeriod = 'none';
+        if (input.subscriptionStatus === 'active') {
+          update.subscriptionStatus = 'trial';
+        }
+      }
+    }
+    if (update.subscriptionStatus === 'active' && selectedPlanDurationDays > 0) {
+      const expiresAt =
+        update.subscriptionExpiresAt instanceof Date
+          ? update.subscriptionExpiresAt
+          : before.subscriptionExpiresAt;
+      if (!expiresAt || new Date(expiresAt).getTime() <= Date.now()) {
+        const nextExpiresAt = new Date();
+        nextExpiresAt.setDate(nextExpiresAt.getDate() + selectedPlanDurationDays);
+        update.subscriptionExpiresAt = nextExpiresAt;
       }
     }
     const user = await this.userModel
@@ -311,6 +332,10 @@ export class AdminService {
 
   updatePaymentConfig(input: PaymentConfigInput) {
     return this.paymentConfig.update(input);
+  }
+
+  listPaymentReceipts() {
+    return this.paymentReceipts.listRecent();
   }
 
   private downgradeExpiredSubscriptions() {

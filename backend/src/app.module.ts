@@ -3,6 +3,7 @@ import {ConfigModule, ConfigService} from '@nestjs/config';
 import {MongooseModule} from '@nestjs/mongoose';
 import {AuthModule} from './auth/auth.module';
 import {PaymentConfigModule} from './payment-config/payment-config.module';
+import {PaymentReceiptsModule} from './payment-receipts/payment-receipts.module';
 import {SettingsModule} from './settings/settings.module';
 import {UsersModule} from './users/users.module';
 import {ZaloGroupsModule} from './zalo-groups/zalo-groups.module';
@@ -31,6 +32,7 @@ import {SubscriptionUsageModule} from './subscription-usage/subscription-usage.m
     }),
     UsersModule,
     PaymentConfigModule,
+    PaymentReceiptsModule,
     AuthModule,
     SettingsModule,
     ZaloGroupsModule,

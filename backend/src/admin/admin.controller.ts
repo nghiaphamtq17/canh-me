@@ -75,12 +75,17 @@ export class AdminController {
     @Body()
     body: {
       qrImageUrl?: string;
-      confirmCode?: string;
       contactZaloUrl?: string;
     },
   ) {
     this.adminService.assertAdmin(request.headers.authorization);
     return this.adminService.updatePaymentConfig(body);
+  }
+
+  @Get('api/payment-receipts')
+  paymentReceipts(@Req() request: Request) {
+    this.adminService.assertAdmin(request.headers.authorization);
+    return this.adminService.listPaymentReceipts();
   }
 
   @Patch('api/users/:userId')

@@ -60,7 +60,6 @@ export type SubscriptionPlan = {
 
 export type PaymentConfig = {
   qrImageUrl?: string;
-  confirmCode?: string;
   contactZaloUrl?: string;
 };
 

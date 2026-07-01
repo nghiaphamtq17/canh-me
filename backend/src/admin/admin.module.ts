@@ -1,6 +1,7 @@
 import {Module} from '@nestjs/common';
 import {MongooseModule} from '@nestjs/mongoose';
 import {PaymentConfigModule} from '../payment-config/payment-config.module';
+import {PaymentReceiptsModule} from '../payment-receipts/payment-receipts.module';
 import {SettingsModule} from '../settings/settings.module';
 import {UserSettings, UserSettingsSchema} from '../settings/user-settings.schema';
 import {SubscriptionLogsModule} from '../subscription-logs/subscription-logs.module';
@@ -15,6 +16,7 @@ import {AdminService} from './admin.service';
   imports: [
     SettingsModule,
     PaymentConfigModule,
+    PaymentReceiptsModule,
     SubscriptionLogsModule,
     SubscriptionPlansModule,
     SubscriptionUsageModule,

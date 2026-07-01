@@ -5,7 +5,6 @@ import {PaymentConfig} from './payment-config.schema';
 
 export type PaymentConfigInput = Partial<{
   qrImageUrl: string;
-  confirmCode: string;
   contactZaloUrl: string;
 }>;
 
@@ -34,7 +33,6 @@ export class PaymentConfigService {
         {
           $set: {
             qrImageUrl: input.qrImageUrl?.trim() || '',
-            confirmCode: input.confirmCode?.trim() || '',
             contactZaloUrl: input.contactZaloUrl?.trim() || '',
           },
           $setOnInsert: {key: 'global'},

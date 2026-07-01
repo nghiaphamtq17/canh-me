@@ -9,6 +9,7 @@ import {
   FlatList,
   Image,
   Linking,
+  Modal,
   NativeEventEmitter,
   NativeModules,
   Pressable,
@@ -21,7 +22,8 @@ import {
   View,
 } from 'react-native';
 import nodejs from 'nodejs-mobile-react-native';
-import { API_BASE_URL } from './src/apiConfig';
+import { launchImageLibrary } from 'react-native-image-picker';
+import { API_BASE_URL, API_BASE_URLS } from './src/apiConfig';
 import { QR_EXPIRES_IN_SECONDS } from './src/constants';
 import { TabButton } from './src/components/AppNavigation';
 import { AuthScreen } from './src/components/AuthScreen';
@@ -252,7 +254,10 @@ function App() {
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState('');
   const [selectedPlanId, setSelectedPlanId] = useState('');
+  const [paymentModalVisible, setPaymentModalVisible] = useState(false);
   const [paymentConfirmed, setPaymentConfirmed] = useState(false);
+  const [paymentReceiptName, setPaymentReceiptName] = useState('');
+  const [paymentReceiptUploading, setPaymentReceiptUploading] = useState(false);
   const [tab, setTab] = useState<Tab>('watch');
   const [engineReady, setEngineReady] = useState(false);
   const [qrCode, setQrCode] = useState<string | null>(null);
@@ -817,10 +822,12 @@ function App() {
       .length;
   }, [autoSkipDeadlines]);
 
-  const selectedPlan = useMemo(
-    () => plans.find(plan => plan._id === selectedPlanId) || null,
-    [plans, selectedPlanId],
-  );
+  const selectPlanForPayment = useCallback((planId: string) => {
+    setSelectedPlanId(planId);
+    setPaymentModalVisible(true);
+    setPaymentConfirmed(false);
+    setPaymentReceiptName('');
+  }, []);
 
   const notificationMessages = useMemo(
     () =>
@@ -1162,14 +1169,31 @@ function App() {
     setPlansLoading(true);
     setPlansError('');
     try {
-      const response = await fetch(`${API_BASE_URL}/subscription-plans`);
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data?.message || 'Không tải được bảng giá.');
+      let plansData: SubscriptionPlan[] | null = null;
+      let successfulBaseUrl = API_BASE_URL;
+      let lastError: unknown = null;
+      for (const baseUrl of API_BASE_URLS) {
+        try {
+          const response = await fetch(`${baseUrl}/subscription-plans`);
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data?.message || 'Không tải được bảng giá.');
+          }
+          plansData = data as SubscriptionPlan[];
+          successfulBaseUrl = baseUrl;
+          break;
+        } catch (error) {
+          lastError = error;
+        }
       }
-      setPlans(data as SubscriptionPlan[]);
+      if (!plansData) {
+        throw lastError instanceof Error
+          ? lastError
+          : new Error('Không tải được bảng giá.');
+      }
+      setPlans(plansData);
       try {
-        const paymentResponse = await fetch(`${API_BASE_URL}/payment-config`);
+        const paymentResponse = await fetch(`${successfulBaseUrl}/payment-config`);
         const paymentData = await paymentResponse.json();
         setPaymentConfig(
           paymentResponse.ok ? (paymentData as PaymentConfig) : null,
@@ -1252,6 +1276,54 @@ function App() {
     Linking.openURL(url).catch(() => {
       setAuthStatus('Không mở được link Zalo hỗ trợ.');
     });
+  }
+
+  async function uploadPaymentReceipt(plan: SubscriptionPlan) {
+    if (!authSession) {
+      setAuthStatus('Bạn cần đăng nhập để gửi ảnh biên lai.');
+      return;
+    }
+    try {
+      const pickerResult = await launchImageLibrary({
+        mediaType: 'photo',
+        includeBase64: true,
+        quality: 0.7,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      });
+      if (pickerResult.didCancel) return;
+      const asset = pickerResult.assets?.[0];
+      if (!asset?.base64) {
+        setAuthStatus('Không đọc được ảnh biên lai.');
+        return;
+      }
+      const mimeType = asset.type || 'image/jpeg';
+      setPaymentReceiptUploading(true);
+      setAuthStatus('Đang gửi ảnh biên lai...');
+      const response = await fetch(`${API_BASE_URL}/payment-receipts`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${authSession.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          planId: plan._id,
+          receiptImageDataUrl: `data:${mimeType};base64,${asset.base64}`,
+          note: `Gói: ${plan.name}; SĐT: ${authSession.user.phone}`,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.message || 'Không gửi được ảnh biên lai.');
+      }
+      setPaymentReceiptName(asset.fileName || 'Ảnh biên lai đã tải lên');
+      setPaymentConfirmed(true);
+      setAuthStatus('Đã gửi ảnh biên lai. Admin sẽ kiểm tra và nâng cấp.');
+    } catch (error) {
+      setAuthStatus(String(error instanceof Error ? error.message : error));
+    } finally {
+      setPaymentReceiptUploading(false);
+    }
   }
 
   async function syncSettingsFromBackend(accessToken: string) {
@@ -1477,15 +1549,18 @@ function App() {
         plans={plans}
         plansLoading={plansLoading}
         plansError={plansError}
-        selectedPlan={selectedPlan}
         selectedPlanId={selectedPlanId}
+        paymentModalVisible={paymentModalVisible}
         paymentConfirmed={paymentConfirmed}
+        paymentReceiptName={paymentReceiptName}
+        paymentReceiptUploading={paymentReceiptUploading}
         paymentConfig={paymentConfig}
         status={authStatus}
         formatPrice={formatPrice}
-        onSelectPlan={setSelectedPlanId}
+        onSelectPlan={selectPlanForPayment}
+        onClosePayment={() => setPaymentModalVisible(false)}
         onRefreshPlans={loadSubscriptionPlans}
-        onConfirmPayment={() => setPaymentConfirmed(true)}
+        onUploadReceipt={uploadPaymentReceipt}
         onContactZalo={openFastUpgradeContact}
         onLogout={logout}
       />
@@ -2012,15 +2087,19 @@ function App() {
             plans={plans}
             loading={plansLoading}
             error={plansError}
-            selectedPlan={selectedPlan}
             selectedPlanId={selectedPlanId}
+            paymentModalVisible={paymentModalVisible}
             paymentConfirmed={paymentConfirmed}
+            paymentReceiptName={paymentReceiptName}
+            paymentReceiptUploading={paymentReceiptUploading}
             paymentConfig={paymentConfig}
+            userPhone={activeSession.user.phone}
             formatPrice={formatPrice}
-            onSelectPlan={setSelectedPlanId}
+            onSelectPlan={selectPlanForPayment}
+            onClosePayment={() => setPaymentModalVisible(false)}
             onRefresh={loadSubscriptionPlans}
-            onConfirmPayment={() => setPaymentConfirmed(true)}
-        onContactZalo={openFastUpgradeContact}
+            onUploadReceipt={uploadPaymentReceipt}
+            onContactZalo={openFastUpgradeContact}
           />
           {authStatus ? <Text style={styles.authStatus}>{authStatus}</Text> : null}
           {linked ? (
@@ -2115,15 +2194,18 @@ function UpgradeExpiredScreen({
   plans,
   plansLoading,
   plansError,
-  selectedPlan,
   selectedPlanId,
+  paymentModalVisible,
   paymentConfirmed,
+  paymentReceiptName,
+  paymentReceiptUploading,
   paymentConfig,
   status,
   formatPrice,
   onSelectPlan,
+  onClosePayment,
   onRefreshPlans,
-  onConfirmPayment,
+  onUploadReceipt,
   onContactZalo,
   onLogout,
 }: {
@@ -2131,15 +2213,18 @@ function UpgradeExpiredScreen({
   plans: SubscriptionPlan[];
   plansLoading: boolean;
   plansError: string;
-  selectedPlan: SubscriptionPlan | null;
   selectedPlanId: string;
+  paymentModalVisible: boolean;
   paymentConfirmed: boolean;
+  paymentReceiptName: string;
+  paymentReceiptUploading: boolean;
   paymentConfig: PaymentConfig | null;
   status: string;
   formatPrice: (value: number, periodLabel?: string) => string;
   onSelectPlan: (planId: string) => void;
+  onClosePayment: () => void;
   onRefreshPlans: () => void;
-  onConfirmPayment: () => void;
+  onUploadReceipt: (plan: SubscriptionPlan) => void;
   onContactZalo: () => void;
   onLogout: () => void;
 }) {
@@ -2165,14 +2250,18 @@ function UpgradeExpiredScreen({
           plans={plans}
           loading={plansLoading}
           error={plansError}
-          selectedPlan={selectedPlan}
           selectedPlanId={selectedPlanId}
+          paymentModalVisible={paymentModalVisible}
           paymentConfirmed={paymentConfirmed}
+          paymentReceiptName={paymentReceiptName}
+          paymentReceiptUploading={paymentReceiptUploading}
           paymentConfig={paymentConfig}
+          userPhone={user.phone}
           formatPrice={formatPrice}
           onSelectPlan={onSelectPlan}
+          onClosePayment={onClosePayment}
           onRefresh={onRefreshPlans}
-          onConfirmPayment={onConfirmPayment}
+          onUploadReceipt={onUploadReceipt}
           onContactZalo={onContactZalo}
         />
         <Pressable style={styles.dangerButton} onPress={onLogout}>
@@ -2188,29 +2277,43 @@ function PlanPurchaseSection({
   plans,
   loading,
   error,
-  selectedPlan,
   selectedPlanId,
+  paymentModalVisible,
   paymentConfirmed,
+  paymentReceiptName,
+  paymentReceiptUploading,
   paymentConfig,
+  userPhone,
   formatPrice,
   onSelectPlan,
+  onClosePayment,
   onRefresh,
-  onConfirmPayment,
+  onUploadReceipt,
   onContactZalo,
 }: {
   plans: SubscriptionPlan[];
   loading: boolean;
   error: string;
-  selectedPlan: SubscriptionPlan | null;
   selectedPlanId: string;
+  paymentModalVisible: boolean;
   paymentConfirmed: boolean;
+  paymentReceiptName: string;
+  paymentReceiptUploading: boolean;
   paymentConfig: PaymentConfig | null;
+  userPhone: string;
   formatPrice: (value: number, periodLabel?: string) => string;
   onSelectPlan: (planId: string) => void;
+  onClosePayment: () => void;
   onRefresh: () => void;
-  onConfirmPayment: () => void;
+  onUploadReceipt: (plan: SubscriptionPlan) => void;
   onContactZalo: () => void;
 }) {
+  const selectedPlan =
+    plans.find(plan => plan._id === selectedPlanId) || null;
+  const transferContent = selectedPlan
+    ? `${selectedPlan.name} - ${userPhone}`
+    : '';
+
   return (
     <View style={styles.planSection}>
       <View style={styles.planSectionHead}>
@@ -2240,65 +2343,109 @@ function PlanPurchaseSection({
         </View>
       ) : (
         plans.map(plan => (
-          <Pressable
+          <View
             key={plan._id}
             style={[
               styles.planCard,
               selectedPlanId === plan._id && styles.planCardActive,
             ]}
-            onPress={() => onSelectPlan(plan._id)}
           >
-            <Text style={styles.planName}>{plan.name}</Text>
-            <Text style={styles.planPrice}>
-              Giá: {formatPrice(plan.price, plan.periodLabel)}
-            </Text>
-            {(plan.features || []).map(feature => (
-              <Text key={feature} style={styles.planFeature}>
-                ✓ {feature}
+            <Pressable onPress={() => onSelectPlan(plan._id)}>
+              <Text style={styles.planName}>{plan.name}</Text>
+              <Text style={styles.planPrice}>
+                Giá: {formatPrice(plan.price, plan.periodLabel)}
               </Text>
-            ))}
-            <View style={styles.selectPlanButton}>
-              <Text style={styles.selectPlanText}>
-                {selectedPlanId === plan._id ? 'Đã chọn gói này' : 'Chọn gói này'}
-              </Text>
-            </View>
-          </Pressable>
+              {(plan.features || []).map(feature => (
+                <Text key={feature} style={styles.planFeature}>
+                  ✓ {feature}
+                </Text>
+              ))}
+              <View style={styles.selectPlanButton}>
+                <Text style={styles.selectPlanText}>
+                  {selectedPlanId === plan._id ? 'Mở thanh toán' : 'Chọn gói này'}
+                </Text>
+              </View>
+            </Pressable>
+          </View>
         ))
       )}
-      {selectedPlan ? (
-        <View style={styles.paymentBox}>
-          <Text style={styles.paymentTitle}>Thanh toán gói {selectedPlan.name}</Text>
-          {paymentConfig?.qrImageUrl ? (
-            <Image
-              source={{ uri: paymentConfig.qrImageUrl }}
-              style={styles.paymentQr}
-              resizeMode="contain"
-            />
-          ) : (
-            <View style={styles.qrPlaceholder}>
-              <Text style={styles.qrPlaceholderText}>
-                Admin chưa cấu hình ảnh QR chuyển khoản dùng chung.
-              </Text>
+      <Modal
+        transparent
+        visible={paymentModalVisible && !!selectedPlan}
+        animationType="fade"
+        onRequestClose={onClosePayment}
+      >
+        <View style={styles.paymentModalOverlay}>
+          <View style={styles.paymentModalCard}>
+            <View style={styles.paymentModalHead}>
+              <View style={styles.paymentModalTitleWrap}>
+                <Text style={styles.paymentTitle}>
+                  Thanh toán gói {selectedPlan?.name || ''}
+                </Text>
+                <Text style={styles.paymentModalSubtitle}>
+                  Chuyển khoản theo QR và gửi ảnh biên lai để admin kiểm tra.
+                </Text>
+              </View>
+              <Pressable style={styles.modalCloseButton} onPress={onClosePayment}>
+                <Text style={styles.modalCloseText}>×</Text>
+              </Pressable>
             </View>
-          )}
-          <Text style={styles.paymentHint}>
-            Mã xác nhận: {paymentConfig?.confirmCode || selectedPlan.name}
-          </Text>
-          <Pressable style={styles.primaryButtonWide} onPress={onConfirmPayment}>
-            <Text style={styles.primaryText}>Tôi đã chuyển khoản thành công</Text>
-          </Pressable>
-          {paymentConfirmed ? (
-            <Pressable
-              style={styles.warningButton}
-              onPress={onContactZalo}
-            >
-              <Text style={styles.warningText}>
-                Liên hệ trực tiếp zalo để nâng cấp nhanh hơn
-              </Text>
-            </Pressable>
-          ) : null}
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {paymentConfig?.qrImageUrl ? (
+                <Image
+                  source={{ uri: paymentConfig.qrImageUrl }}
+                  style={styles.paymentQr}
+                  resizeMode="contain"
+                />
+              ) : (
+                <View style={styles.qrPlaceholder}>
+                  <Text style={styles.qrPlaceholderText}>
+                    Admin chưa cấu hình ảnh QR chuyển khoản dùng chung.
+                  </Text>
+                </View>
+              )}
+              <View style={styles.transferInfoBox}>
+                <Text style={styles.transferInfoLabel}>Nội dung chuyển khoản</Text>
+                <Text style={styles.transferInfoValue}>{transferContent}</Text>
+                <Text style={styles.transferInfoHint}>
+                  Vui lòng chuyển đúng số tiền, đúng tên gói và SĐT tài khoản.
+                </Text>
+              </View>
+              {paymentReceiptName ? (
+                <Text style={styles.receiptUploadedText}>
+                  Đã tải: {paymentReceiptName}
+                </Text>
+              ) : null}
+              {selectedPlan ? (
+                <Pressable
+                  style={[
+                    styles.primaryButtonWide,
+                    paymentReceiptUploading && styles.disabled,
+                  ]}
+                  disabled={paymentReceiptUploading}
+                  onPress={() => onUploadReceipt(selectedPlan)}
+                >
+                  <Text style={styles.primaryText}>
+                    {paymentReceiptUploading
+                      ? 'Đang gửi ảnh...'
+                      : 'Tải ảnh biên lai chuyển khoản'}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {paymentConfirmed ? (
+                <Pressable
+                  style={styles.warningButton}
+                  onPress={onContactZalo}
+                >
+                  <Text style={styles.warningText}>
+                    Liên hệ trực tiếp zalo để nâng cấp nhanh hơn
+                  </Text>
+                </Pressable>
+              ) : null}
+            </ScrollView>
+          </View>
         </View>
-      ) : null}
+      </Modal>
     </View>
   );
 }
@@ -2953,6 +3100,50 @@ const styles = StyleSheet.create({
     padding: 14,
     marginTop: 6,
   },
+  paymentModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 18,
+  },
+  paymentModalCard: {
+    width: '100%',
+    maxHeight: '88%',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#343946',
+    backgroundColor: '#17191f',
+    padding: 16,
+  },
+  paymentModalHead: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginBottom: 8,
+  },
+  paymentModalTitleWrap: { flex: 1 },
+  paymentModalSubtitle: {
+    color: '#a9adb8',
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 6,
+  },
+  modalCloseButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#262a33',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseText: {
+    color: '#fff',
+    fontSize: 26,
+    lineHeight: 30,
+    fontWeight: '800',
+  },
   paymentTitle: { color: '#fff', fontSize: 17, fontWeight: '900', textAlign: 'center' },
   paymentQr: {
     width: 220,
@@ -2985,6 +3176,39 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     textAlign: 'center',
     marginTop: 12,
+  },
+  transferInfoBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#3d4350',
+    backgroundColor: '#101216',
+    padding: 14,
+    marginTop: 14,
+  },
+  transferInfoLabel: {
+    color: '#989ba5',
+    fontSize: 13,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+  },
+  transferInfoValue: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '900',
+    marginTop: 8,
+  },
+  transferInfoHint: {
+    color: '#d7a642',
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 8,
+  },
+  receiptUploadedText: {
+    color: '#35c982',
+    fontSize: 14,
+    fontWeight: '900',
+    textAlign: 'center',
+    marginTop: 14,
   },
   settingRow: {
     minHeight: 68,
