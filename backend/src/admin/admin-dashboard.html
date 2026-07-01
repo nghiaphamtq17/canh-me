@@ -304,6 +304,26 @@
       background: white;
       border-radius: 10px;
     }
+    .qr-upload-box {
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 14px;
+      background: rgba(255,255,255,.03);
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+    }
+    .qr-preview {
+      width: 180px;
+      height: 180px;
+      object-fit: contain;
+      background: white;
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,.1);
+    }
+    .file-input {
+      border-style: dashed;
+      cursor: pointer;
+    }
     .form-section {
       border: 1px solid rgba(255,255,255,.08);
       border-radius: 14px;
@@ -609,7 +629,15 @@
         </div>
         <div class="panel-body">
           <label>Ảnh QR chuyển khoản dùng chung</label>
-          <input id="paymentQrImageUrl" value="${attr(config.qrImageUrl || '')}" placeholder="https://.../qr.png" />
+          <div class="qr-upload-box">
+            ${config.qrImageUrl ? `<img id="paymentQrPreview" class="qr-preview" src="${attr(config.qrImageUrl)}" alt="QR chuyển khoản" />` : '<div id="paymentQrPreview" class="empty">Chưa có ảnh QR.</div>'}
+            <input id="paymentQrImageUrl" type="hidden" value="${attr(config.qrImageUrl || '')}" />
+            <input class="file-input" type="file" accept="image/png,image/jpeg,image/webp" onchange="uploadPaymentQrImage(this)" />
+            <div class="actions">
+              <button class="secondary" type="button" onclick="clearPaymentQrImage()">Xóa ảnh QR</button>
+            </div>
+            <div class="muted">Ảnh được lưu trực tiếp dưới dạng base64. Nên dùng ảnh dưới 4MB.</div>
+          </div>
           <label>Link Zalo hỗ trợ nâng cấp nhanh</label>
           <input id="paymentContactZaloUrl" value="${attr(config.contactZaloUrl || '')}" placeholder="https://zalo.me/..." />
           <div class="actions">
@@ -618,6 +646,42 @@
           <div class="status" id="detailStatus"></div>
         </div>
       `;
+    }
+
+    function uploadPaymentQrImage(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) {
+        setDetailStatus('Hãy chọn file ảnh QR hợp lệ.');
+        input.value = '';
+        return;
+      }
+      if (file.size > 4 * 1024 * 1024) {
+        setDetailStatus('Ảnh QR quá lớn. Hãy chọn ảnh dưới 4MB.');
+        input.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const value = String(reader.result || '');
+        $('paymentQrImageUrl').value = value;
+        const preview = $('paymentQrPreview');
+        if (preview && preview.tagName === 'IMG') {
+          preview.src = value;
+        } else if (preview) {
+          preview.outerHTML = `<img id="paymentQrPreview" class="qr-preview" src="${attr(value)}" alt="QR chuyển khoản" />`;
+        }
+        setDetailStatus('Đã chọn ảnh QR. Bấm Lưu thanh toán chung để lưu.');
+      };
+      reader.onerror = () => setDetailStatus('Không đọc được ảnh QR.');
+      reader.readAsDataURL(file);
+    }
+
+    function clearPaymentQrImage() {
+      $('paymentQrImageUrl').value = '';
+      const preview = $('paymentQrPreview');
+      if (preview) preview.outerHTML = '<div id="paymentQrPreview" class="empty">Chưa có ảnh QR.</div>';
+      setDetailStatus('Đã xóa ảnh QR. Bấm Lưu thanh toán chung để lưu.');
     }
 
     async function showPaymentReceipts() {
