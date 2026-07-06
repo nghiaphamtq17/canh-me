@@ -61,6 +61,7 @@ button {
 }
 
 .auth-card {
+  position: relative;
   display: grid;
   gap: 16px;
   width: min(100%, 420px);
@@ -68,6 +69,20 @@ button {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: rgba(21, 27, 34, 0.96);
+}
+
+.auth-install-button {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--surface-2);
 }
 
 .auth-card h1,
@@ -85,6 +100,12 @@ button {
   justify-content: space-between;
   gap: 14px;
   margin-bottom: 16px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .header-copy {
@@ -598,6 +619,60 @@ h3 {
   background: #1c1c1f;
 }
 
+.settings-subheader {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.settings-subheader .secondary-button {
+  justify-self: start;
+  min-height: 38px;
+}
+
+.settings-subheader h2 {
+  font-size: 26px;
+}
+
+.settings-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 76px;
+  padding: 16px 18px;
+  border: 0;
+  border-bottom: 1px solid #2d2d31;
+  color: #e3e3e8;
+  background: transparent;
+  text-align: left;
+}
+
+.settings-menu-row:last-child {
+  border-bottom: 0;
+}
+
+.settings-menu-row span:first-child {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.settings-menu-row strong {
+  color: #fff;
+  font-size: 19px;
+}
+
+.settings-menu-row small {
+  overflow: hidden;
+  color: #8f96a4;
+  font-size: 13px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .setting-row {
   display: flex;
   align-items: center;
@@ -889,70 +964,51 @@ h3 {
   font-weight: 800;
 }
 
-.install-card {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 12px;
-  width: 100%;
-  margin-bottom: 12px;
-  padding: 14px;
-  border: 1px solid rgba(57, 167, 255, 0.32);
-  border-radius: 16px;
-  background: rgba(16, 34, 53, 0.88);
+.install-sheet {
+  width: min(100%, 520px);
+  max-height: calc(100svh - 42px);
+  overflow: auto;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px 16px 8px 8px;
+  background: var(--surface);
 }
 
-.auth-shell .install-card {
-  width: min(100%, 420px);
-  margin-bottom: 0;
-}
-
-.install-icon {
+.install-hero-icon {
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 58px;
+  height: 58px;
+  margin: 8px auto 14px;
   border-radius: 14px;
   color: #071018;
   background: var(--accent);
 }
 
-.install-copy {
-  min-width: 0;
-}
-
-.install-copy h2 {
-  font-size: 18px;
-  margin-bottom: 6px;
-}
-
-.install-copy p,
-.install-copy ol {
-  margin: 0;
-  color: #cbd5e1;
-  font-size: 14px;
-  line-height: 1.45;
-}
-
-.install-copy ol {
+.shortcut-steps {
   display: grid;
-  gap: 3px;
-  padding-left: 18px;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding-left: 22px;
+  color: #cbd5e1;
+  line-height: 1.5;
 }
 
-.install-copy li svg {
+.shortcut-steps li svg {
   display: inline-block;
   vertical-align: -2px;
 }
 
 .install-actions {
-  grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
 }
 
-.install-actions .primary-button {
+.install-actions .primary-button,
+.install-actions .secondary-button {
   min-height: 38px;
 }
 

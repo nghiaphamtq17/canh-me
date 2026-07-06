@@ -21,11 +21,12 @@ const DEFAULT_API_BASE_URL = 'https://canh-me.vercel.app';
 const TOKEN_KEY = 'canh-me-next-token';
 const API_BASE_KEY = 'canh-me-next-api-base';
 const LINKED_KEY = 'canh-me-next-linked';
-const INSTALL_HINT_DISMISSED_KEY = 'canh-me-next-install-dismissed';
+const INSTALL_HINT_DISMISSED_KEY = 'canh-me-next-shortcut-icon-dismissed';
 
 type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
 type AuthMode = 'login' | 'register';
 type InstallPlatform = 'android' | 'ios' | 'other';
+type SettingsPage = 'home' | 'notifications' | 'filters' | 'quickActions' | 'autoReply' | 'connection';
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -161,6 +162,7 @@ export function MobilePwaApp() {
   const [toast, setToast] = useState('');
   const [settings, setSettings] = useState<UserSettings>(defaultSettings);
   const [settingsSyncStatus, setSettingsSyncStatus] = useState('');
+  const [settingsPage, setSettingsPage] = useState<SettingsPage>('home');
   const [autoReplyExpanded, setAutoReplyExpanded] = useState(false);
   const [messageSubTab, setMessageSubTab] = useState<'all' | 'watching' | 'history'>('all');
   const [messageSearch, setMessageSearch] = useState('');
@@ -172,6 +174,7 @@ export function MobilePwaApp() {
   const [installDismissed, setInstallDismissed] = useState(false);
   const [installStandalone, setInstallStandalone] = useState(false);
   const [canPromptInstall, setCanPromptInstall] = useState(false);
+  const [installHelpOpen, setInstallHelpOpen] = useState(false);
   const autoSkipTimersRef = useRef<Record<string, number>>({});
   const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
 
@@ -201,10 +204,7 @@ export function MobilePwaApp() {
     [handledMessageIds, messages, settings.excludeKeywords, settings.filterNotifications, settings.includeKeywords, watchedGroupIds],
   );
   const activeNotificationCount = canUseApp && linked ? watchFeed.length : 0;
-  const showInstallHint =
-    !installStandalone &&
-    !installDismissed &&
-    (installPlatform === 'ios' || canPromptInstall);
+  const showInstallShortcutButton = !installStandalone && !installDismissed;
 
   useEffect(() => {
     setApiBaseUrl((localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
@@ -236,6 +236,10 @@ export function MobilePwaApp() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
+
+  useEffect(() => {
+    if (activeTab !== 'settings') setSettingsPage('home');
+  }, [activeTab]);
 
   useEffect(() => {
     if (!token || !canUseApp) return;
@@ -369,6 +373,7 @@ export function MobilePwaApp() {
   function dismissInstallHint() {
     setInstallDismissed(true);
     localStorage.setItem(INSTALL_HINT_DISMISSED_KEY, 'true');
+    setInstallHelpOpen(false);
   }
 
   async function promptInstall() {
@@ -636,12 +641,15 @@ export function MobilePwaApp() {
       <AuthGate
         authMode={authMode}
         canPromptInstall={canPromptInstall}
+        installHelpOpen={installHelpOpen}
         installPlatform={installPlatform}
-        showInstallHint={showInstallHint}
+        showInstallShortcutButton={showInstallShortcutButton}
         loadingText={loadingText}
         toast={toast}
         onAuthModeChange={setAuthMode}
+        onCloseInstallHelp={() => setInstallHelpOpen(false)}
         onDismissInstallHint={dismissInstallHint}
+        onOpenInstallHelp={() => setInstallHelpOpen(true)}
         onPromptInstall={promptInstall}
         onLogin={handleAuth}
       />
@@ -655,22 +663,20 @@ export function MobilePwaApp() {
           <p className="eyebrow">{header.subtitle}</p>
           <h1>{header.title}</h1>
         </div>
-        <button className="icon-button" type="button" aria-label="Làm mới" onClick={() => loadDashboard().catch((error) => notify(error.message))}>
-          <RefreshCw size={21} />
-        </button>
+        <div className="header-actions">
+          {showInstallShortcutButton && (
+            <button className="icon-button" type="button" aria-label="Thêm shortcut vào màn hình" onClick={() => setInstallHelpOpen(true)}>
+              <Smartphone size={21} />
+            </button>
+          )}
+          <button className="icon-button" type="button" aria-label="Làm mới" onClick={() => loadDashboard().catch((error) => notify(error.message))}>
+            <RefreshCw size={21} />
+          </button>
+        </div>
       </header>
 
       {activeTab === 'watch' && canUseApp && (
         <section className="notice-strip">*Hãy luôn mở ứng dụng để không bỏ lỡ tin nhắn</section>
-      )}
-
-      {showInstallHint && (
-        <InstallShortcutCard
-          canPromptInstall={canPromptInstall}
-          platform={installPlatform}
-          onDismiss={dismissInstallHint}
-          onPromptInstall={promptInstall}
-        />
       )}
 
       <main>
@@ -712,9 +718,12 @@ export function MobilePwaApp() {
           <SettingsScreen
             apiBaseUrl={apiBaseUrl}
             autoReplyExpanded={autoReplyExpanded}
+            page={settingsPage}
             settings={settings}
             settingsSyncStatus={settingsSyncStatus}
             onApiBaseUrlChange={setApiBaseUrl}
+            onBack={() => setSettingsPage('home')}
+            onOpenPage={setSettingsPage}
             onSaveApiBase={saveApiBase}
             onToggleAutoReplyExpanded={() => setAutoReplyExpanded((value) => !value)}
             onUpdateSettings={updateSettings}
@@ -782,6 +791,16 @@ export function MobilePwaApp() {
         />
       )}
 
+      {installHelpOpen && (
+        <InstallShortcutModal
+          canPromptInstall={canPromptInstall}
+          platform={installPlatform}
+          onClose={() => setInstallHelpOpen(false)}
+          onDismiss={dismissInstallHint}
+          onPromptInstall={promptInstall}
+        />
+      )}
+
       {loadingText && (
         <div className="loading">
           <Loader2 className="spin-icon" size={36} />
@@ -797,23 +816,29 @@ export function MobilePwaApp() {
 function AuthGate({
   authMode,
   canPromptInstall,
+  installHelpOpen,
   installPlatform,
   loadingText,
-  showInstallHint,
+  showInstallShortcutButton,
   toast,
   onAuthModeChange,
+  onCloseInstallHelp,
   onDismissInstallHint,
+  onOpenInstallHelp,
   onPromptInstall,
   onLogin,
 }: {
   authMode: AuthMode;
   canPromptInstall: boolean;
+  installHelpOpen: boolean;
   installPlatform: InstallPlatform;
   loadingText: string;
-  showInstallHint: boolean;
+  showInstallShortcutButton: boolean;
   toast: string;
   onAuthModeChange: (mode: AuthMode) => void;
+  onCloseInstallHelp: () => void;
   onDismissInstallHint: () => void;
+  onOpenInstallHelp: () => void;
   onPromptInstall: () => void;
   onLogin: (event: FormEvent<HTMLFormElement>) => void;
 }) {
@@ -822,15 +847,12 @@ function AuthGate({
   const passwordType = showPassword ? 'text' : 'password';
   return (
     <div className="auth-shell">
-      {showInstallHint && (
-        <InstallShortcutCard
-          canPromptInstall={canPromptInstall}
-          platform={installPlatform}
-          onDismiss={onDismissInstallHint}
-          onPromptInstall={onPromptInstall}
-        />
-      )}
       <section className="auth-card">
+        {showInstallShortcutButton && (
+          <button className="auth-install-button" type="button" aria-label="Thêm shortcut vào màn hình" onClick={onOpenInstallHelp}>
+            <Smartphone size={21} />
+          </button>
+        )}
         <h1>{isRegister ? 'Đăng ký' : 'Đăng nhập'}</h1>
         <p className="muted">Đăng nhập tài khoản Canh me trước khi liên kết Zalo.</p>
         <div className="segment">
@@ -889,53 +911,80 @@ function AuthGate({
           <span>{loadingText}</span>
         </div>
       )}
+      {installHelpOpen && (
+        <InstallShortcutModal
+          canPromptInstall={canPromptInstall}
+          platform={installPlatform}
+          onClose={onCloseInstallHelp}
+          onDismiss={onDismissInstallHint}
+          onPromptInstall={onPromptInstall}
+        />
+      )}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
 }
 
-function InstallShortcutCard({
+function InstallShortcutModal({
   canPromptInstall,
+  onClose,
   onDismiss,
   onPromptInstall,
   platform,
 }: {
   canPromptInstall: boolean;
+  onClose: () => void;
   onDismiss: () => void;
   onPromptInstall: () => void;
   platform: InstallPlatform;
 }) {
   const isIos = platform === 'ios';
   return (
-    <section className="install-card">
-      <div className="install-icon">
-        <Smartphone size={22} />
-      </div>
-      <div className="install-copy">
-        <h2>{isIos ? 'Thêm vào màn hình chính' : 'Cài Canh Me'}</h2>
+    <div className="modal-backdrop" role="dialog" aria-modal="true">
+      <div className="install-sheet">
+        <div className="panel-title">
+          <div>
+            <p className="eyebrow">Shortcut</p>
+            <h2>{isIos ? 'Thêm vào màn hình chính' : 'Cài Canh Me'}</h2>
+          </div>
+          <button className="icon-button" type="button" aria-label="Đóng" onClick={onClose}>
+            <X size={22} />
+          </button>
+        </div>
+        <div className="install-hero-icon">
+          <Smartphone size={28} />
+        </div>
         {isIos ? (
-          <ol>
+          <ol className="shortcut-steps">
             <li>Mở trang này bằng Safari trên iPhone.</li>
             <li>
-              Bấm <Share size={15} /> Chia sẻ.
+              Bấm biểu tượng <Share size={15} /> Chia sẻ ở thanh dưới.
             </li>
             <li>Chọn Thêm vào Màn hình chính.</li>
+            <li>Bấm Thêm để tạo icon Canh Me ngoài màn hình.</li>
           </ol>
         ) : (
-          <p>Cài PWA để mở như app và giữ giao diện toàn màn hình.</p>
+          <ol className="shortcut-steps">
+            <li>Bấm Cài app nếu trình duyệt hỗ trợ.</li>
+            <li>Nếu không thấy nút, mở menu trình duyệt.</li>
+            <li>Chọn Cài đặt ứng dụng hoặc Thêm vào màn hình chính.</li>
+          </ol>
         )}
-      </div>
-      <div className="install-actions">
-        {!isIos && canPromptInstall && (
-          <button className="primary-button" type="button" onClick={onPromptInstall}>
-            Cài app
+        <div className="install-actions">
+          {!isIos && canPromptInstall && (
+            <button className="primary-button" type="button" onClick={onPromptInstall}>
+              Cài app
+            </button>
+          )}
+          <button className="secondary-button" type="button" onClick={onClose}>
+            Đóng
           </button>
-        )}
-        <button className="text-button" type="button" onClick={onDismiss}>
-          Để sau
-        </button>
+          <button className="text-button" type="button" onClick={onDismiss}>
+            Không hiện nữa
+          </button>
+        </div>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -1248,27 +1297,82 @@ function NotificationsScreen({
 function SettingsScreen({
   apiBaseUrl,
   autoReplyExpanded,
+  page,
   settings,
   settingsSyncStatus,
   onApiBaseUrlChange,
+  onBack,
+  onOpenPage,
   onSaveApiBase,
   onToggleAutoReplyExpanded,
   onUpdateSettings,
 }: {
   apiBaseUrl: string;
   autoReplyExpanded: boolean;
+  page: SettingsPage;
   settings: UserSettings;
   settingsSyncStatus: string;
   onApiBaseUrlChange: (value: string) => void;
+  onBack: () => void;
+  onOpenPage: (page: SettingsPage) => void;
   onSaveApiBase: () => void;
   onToggleAutoReplyExpanded: () => void;
   onUpdateSettings: (settings: Partial<UserSettings>) => void;
 }) {
+  if (page === 'home') {
+    return (
+      <>
+        {settingsSyncStatus && <p className="settings-sync-status">{settingsSyncStatus}</p>}
+        <section className="settings-section">
+          <SettingsMenuRow
+            title="Thông báo"
+            description={`${settings.notifyOnRide ? 'Đẩy TB bật' : 'Đẩy TB tắt'} · ${settings.playRideSound ? getNotificationSoundLabel(settings.notificationSoundType) : 'Tắt âm'}`}
+            onOpen={() => onOpenPage('notifications')}
+          />
+          <SettingsMenuRow
+            title="Lọc thông báo"
+            description={`${settings.filterNotifications ? 'Đang lọc' : 'Không lọc'} · ${settings.includeKeywords.length} hiện · ${settings.excludeKeywords.length} ẩn`}
+            onOpen={() => onOpenPage('filters')}
+          />
+          <SettingsMenuRow
+            title="Hành động nhanh"
+            description={`${settings.autoSkipSeconds}s · ${settings.tapToQuickReceive ? 'Chạm nhận' : 'Chạm tắt'} · ${settings.swipeToReply ? 'Vuốt bật' : 'Vuốt tắt'}`}
+            onOpen={() => onOpenPage('quickActions')}
+          />
+          <SettingsMenuRow
+            title="Tự động trả lời"
+            description={`${settings.autoAccept ? 'Đang bật' : 'Đang tắt'} · ${settings.replyTemplate || 'Chưa có nội dung'}`}
+            onOpen={() => onOpenPage('autoReply')}
+          />
+          <SettingsMenuRow
+            title="Kết nối"
+            description="API URL và đồng bộ dữ liệu"
+            onOpen={() => onOpenPage('connection')}
+          />
+        </section>
+      </>
+    );
+  }
+
+  const pageTitles: Record<Exclude<SettingsPage, 'home'>, string> = {
+    autoReply: 'Tự động trả lời',
+    connection: 'Kết nối',
+    filters: 'Lọc thông báo',
+    notifications: 'Thông báo',
+    quickActions: 'Hành động nhanh',
+  };
+
   return (
     <>
       {settingsSyncStatus && <p className="settings-sync-status">{settingsSyncStatus}</p>}
+      <section className="settings-subheader">
+        <button className="secondary-button" type="button" onClick={onBack}>
+          ‹ Quay lại
+        </button>
+        <h2>{pageTitles[page]}</h2>
+      </section>
 
-      <section className="settings-section">
+      {page === 'notifications' && <section className="settings-section">
         <SettingSwitchRow title="Đẩy TB" infoText="Gửi thông báo tin mới lên thiết bị khi app nhận được nội dung phù hợp." value={settings.notifyOnRide} onValueChange={(value) => onUpdateSettings({notifyOnRide: value})} />
         <SettingSwitchRow title="Âm báo" infoText="Bật hoặc tắt âm thanh khi có thông báo tin mới." value={settings.playRideSound} onValueChange={(value) => onUpdateSettings({playRideSound: value})} />
         <ValueSettingRow
@@ -1288,37 +1392,34 @@ function SettingsScreen({
         <SettingSwitchRow title="Lọc trùng" infoText="Bỏ qua các tin đã xử lý để tránh báo nhiều lần cùng một nội dung." value={settings.dedupeNotifications} onValueChange={(value) => onUpdateSettings({dedupeNotifications: value})} />
         <SettingSwitchRow title="Ảnh" infoText="Hiển thị ảnh đính kèm trong tin nhắn nếu có." value={settings.showImagePreview} onValueChange={(value) => onUpdateSettings({showImagePreview: value})} />
         <SettingSwitchRow title="Tin thoại" infoText="Hiển thị tin nhắn thoại trong danh sách tin." value={settings.showVoiceMessage} onValueChange={(value) => onUpdateSettings({showVoiceMessage: value})} />
-      </section>
+      </section>}
 
-      <section className="settings-section">
+      {page === 'filters' && <section className="settings-section">
         <SettingSwitchRow title="Lọc TB" strong infoText="Chỉ đẩy thông báo khi tin nhắn khớp nhóm từ khóa bên dưới." value={settings.filterNotifications} onValueChange={(value) => onUpdateSettings({filterNotifications: value})} />
         <KeywordEditor title="Hiện khi có" infoText="App sẽ báo khi tin nhắn chứa một trong các từ này. Để trống nghĩa là không giới hạn từ khóa hiện." keywords={settings.includeKeywords} placeholder="Thêm từ khóa" onChange={(includeKeywords) => onUpdateSettings({includeKeywords})} />
         <div className="setting-divider" />
         <KeywordEditor title="Ẩn khi có" infoText="App sẽ bỏ qua tin nhắn nếu chứa một trong các từ này, dù tin đó khớp nhóm từ khóa hiện." keywords={settings.excludeKeywords} placeholder="Thêm từ khóa" onChange={(excludeKeywords) => onUpdateSettings({excludeKeywords})} />
-      </section>
+      </section>}
 
-      <section className="settings-section">
+      {page === 'quickActions' && <section className="settings-section">
         <div className="slider-block">
           <span>Cỡ chữ thông báo</span>
           <input type="range" min={12} max={24} step={2} value={settings.notificationFontSize} onChange={(event) => onUpdateSettings({notificationFontSize: Number(event.target.value)})} />
           <strong>{settings.notificationFontSize}</strong>
         </div>
-      </section>
-
-      <section className="settings-section">
         <ValueSettingRow title="Bỏ qua sau" value={`${settings.autoSkipSeconds}s`} onPress={() => onUpdateSettings({autoSkipSeconds: settings.autoSkipSeconds >= 60 ? 15 : settings.autoSkipSeconds + 15})} />
         <SettingSwitchRow title="Chạm nhận" infoText="Chạm vào tin nhắn để xác nhận nhanh thay vì phải bấm nút riêng." value={settings.tapToQuickReceive} onValueChange={(value) => onUpdateSettings({tapToQuickReceive: value})} />
-        <div className="editable-setting-block">
-          <strong>Nội dung trả lời</strong>
-          <p>Tin nhắn sẽ tự gửi khi bấm “Xác nhận”.</p>
-          <textarea value={settings.replyTemplate} placeholder="Em xác nhận ạ" onChange={(event) => onUpdateSettings({replyTemplate: event.target.value})} />
-        </div>
         <SettingSwitchRow title="Vuốt trả lời" value={settings.swipeToReply} onValueChange={(value) => onUpdateSettings({swipeToReply: value})} />
         <ValueSettingRow title="Vị trí nút" value={settings.buttonPosition} onPress={() => onUpdateSettings({buttonPosition: settings.buttonPosition === 'Bên trái' ? 'Bên phải' : 'Bên trái'})} />
-      </section>
+      </section>}
 
-      <section className="settings-section">
+      {page === 'autoReply' && <section className="settings-section">
         <SettingSwitchRow title="Tự động nhận" strong infoText="Khi bật, app tự xác nhận tin mới khớp bộ lọc và gửi nội dung trả lời đã cấu hình." value={settings.autoAccept} onValueChange={(value) => onUpdateSettings({autoAccept: value})} />
+        <div className="editable-setting-block">
+          <strong>Nội dung trả lời</strong>
+          <p>Tin nhắn sẽ tự gửi khi bấm “Xác nhận” hoặc khi tự động nhận.</p>
+          <textarea value={settings.replyTemplate} placeholder="Em xác nhận ạ" onChange={(event) => onUpdateSettings({replyTemplate: event.target.value})} />
+        </div>
         <button className="expand-button" type="button" onClick={onToggleAutoReplyExpanded}>
           {autoReplyExpanded ? 'Thu gọn⌃' : 'Mở rộng⌄'}
         </button>
@@ -1332,16 +1433,36 @@ function SettingsScreen({
             <AutoReplySummary label="Thao tác nhanh" value={[settings.tapToQuickReceive ? 'Chạm nhận' : '', settings.swipeToReply ? 'Vuốt trả lời' : ''].filter(Boolean).join(' · ') || 'Chưa bật'} />
           </div>
         )}
-      </section>
+      </section>}
 
-      <section className="settings-section">
+      {page === 'connection' && <section className="settings-section">
         <div className="settings-field-block">
           <span>API URL</span>
           <input value={apiBaseUrl} inputMode="url" onChange={(event) => onApiBaseUrlChange(event.target.value)} />
           <button className="primary-button" type="button" onClick={onSaveApiBase}>Lưu cấu hình</button>
         </div>
-      </section>
+      </section>}
     </>
+  );
+}
+
+function SettingsMenuRow({
+  description,
+  onOpen,
+  title,
+}: {
+  description: string;
+  onOpen: () => void;
+  title: string;
+}) {
+  return (
+    <button className="settings-menu-row" type="button" onClick={onOpen}>
+      <span>
+        <strong>{title}</strong>
+        <small>{description}</small>
+      </span>
+      <span className="chevron">›</span>
+    </button>
   );
 }
 
