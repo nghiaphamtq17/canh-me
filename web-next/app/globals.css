@@ -76,10 +76,6 @@ button {
   line-height: 1.45;
 }
 
-.auth-demo-row {
-  margin-top: 2px;
-}
-
 .app-header {
   display: flex;
   align-items: center;
@@ -331,6 +327,22 @@ h3 {
   background: var(--warn);
   font-size: 12px;
   font-weight: 900;
+}
+
+.toggle-pill {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  font-weight: 900;
+}
+
+.toggle-pill.active {
+  color: #061015;
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .message-sub-tabs {

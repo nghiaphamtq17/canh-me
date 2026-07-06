@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from 'node:crypto';
-import {LoginQRCallbackEventType, Zalo} from 'zca-js';
+import {LoginQRCallbackEventType, ThreadType, Zalo} from 'zca-js';
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
@@ -16,9 +16,13 @@ type ZaloSessionStatus =
   | 'error';
 
 type ZaloSession = {
-  api?: unknown;
+  api?: any;
   credentials?: unknown;
   error?: string;
+  groups: ZaloGroup[];
+  listener?: any;
+  messages: ZaloMessage[];
+  timings: Record<string, number>;
   qrCode?: string;
   qrImage?: string;
   scannedUser?: {
@@ -28,6 +32,25 @@ type ZaloSession = {
   sessionId: string;
   startedAt: number;
   status: ZaloSessionStatus;
+};
+
+export type ZaloGroup = {
+  avatarUrl: string;
+  id: string;
+  isWatching: boolean;
+  memberCount: number;
+  title: string;
+};
+
+export type ZaloMessage = {
+  conversationId: string;
+  conversationTitle: string;
+  createdAt: number;
+  id: string;
+  msgType: string;
+  senderId: string;
+  senderName: string;
+  text: string;
 };
 
 const globalForZalo = globalThis as typeof globalThis & {
@@ -67,6 +90,7 @@ function publicSession(session: ZaloSession | undefined) {
     sessionId: session.sessionId,
     startedAt: session.startedAt,
     status: session.status,
+    timings: session.timings,
   };
 }
 
@@ -90,9 +114,12 @@ export function startZaloQrSession(authHeader: string | null) {
   }
 
   const session: ZaloSession = {
+    groups: [],
+    messages: [],
     sessionId: randomUUID(),
     startedAt: Date.now(),
     status: 'creating_qr',
+    timings: {start: Date.now()},
   };
   sessions.set(key, session);
 
@@ -122,10 +149,12 @@ async function runLoginQr(session: ZaloSession, key: string) {
           current.status = 'qr_generated';
           current.qrCode = event.data.code;
           current.qrImage = normalizeQrImage(event.data.image);
+          current.timings.qrGenerated = Date.now();
         }
 
         if (event.type === LoginQRCallbackEventType.QRCodeScanned) {
           current.status = 'scanned';
+          current.timings.scanned = Date.now();
           current.scannedUser = {
             avatar: event.data?.avatar || '',
             displayName: event.data?.display_name || '',
@@ -134,6 +163,7 @@ async function runLoginQr(session: ZaloSession, key: string) {
 
         if (event.type === LoginQRCallbackEventType.GotLoginInfo) {
           current.status = 'finalizing';
+          current.timings.gotLoginInfo = Date.now();
           current.credentials = {
             cookie: event.data?.cookie || [],
             imei: event.data?.imei || '',
@@ -156,10 +186,138 @@ async function runLoginQr(session: ZaloSession, key: string) {
     if (!current || current.sessionId !== session.sessionId) return;
     current.api = api;
     current.status = 'logged_in';
+    current.timings.loginResolved = Date.now();
+    void prepareLoggedInSession(current);
   } catch (error) {
     const current = sessions.get(key);
     if (!current || current.sessionId !== session.sessionId) return;
     current.status = 'error';
     current.error = error instanceof Error ? error.message : String(error);
   }
+}
+
+async function prepareLoggedInSession(session: ZaloSession) {
+  try {
+    session.timings.prepareStart = Date.now();
+    await refreshGroupsForSession(session);
+    session.timings.groupsFetched = Date.now();
+    startListenerForSession(session);
+    session.timings.listenerStarted = Date.now();
+  } catch (error) {
+    session.error = error instanceof Error ? error.message : String(error);
+  }
+}
+
+export async function getZaloGroups(authHeader: string | null) {
+  const session = sessions.get(getSessionKey(authHeader));
+  if (!session || session.status !== 'logged_in') return {groups: []};
+  if (session.groups.length === 0) {
+    await refreshGroupsForSession(session);
+  }
+  return {groups: session.groups};
+}
+
+export function getZaloMessages(authHeader: string | null) {
+  const session = sessions.get(getSessionKey(authHeader));
+  if (!session || session.status !== 'logged_in') return {messages: []};
+  return {messages: session.messages};
+}
+
+export function updateZaloGroupWatching(
+  authHeader: string | null,
+  groupId: string,
+  isWatching: boolean,
+) {
+  const session = sessions.get(getSessionKey(authHeader));
+  if (!session || session.status !== 'logged_in') return {groups: []};
+  session.groups = session.groups.map((group) =>
+    group.id === groupId ? {...group, isWatching} : group,
+  );
+  return {groups: session.groups};
+}
+
+async function refreshGroupsForSession(session: ZaloSession) {
+  if (!session.api) return;
+  const groups = await session.api.getAllGroups();
+  const gridVerMap = groups?.gridVerMap || {};
+  const ids = Object.keys(gridVerMap);
+  const info = ids.length > 0 ? await session.api.getGroupInfo(ids) : {};
+  const map = info?.gridInfoMap || info || {};
+  const watchingMap = new Map(session.groups.map((group) => [group.id, group.isWatching]));
+  session.groups = ids.map((id) => {
+    const item = map[id] || {};
+    return {
+      avatarUrl: item.fullAvt || item.avt || item.avatar || '',
+      id,
+      isWatching: watchingMap.get(id) || false,
+      memberCount: Number(item.totalMember || item.memberCount || 0),
+      title: item.name || item.groupName || id,
+    };
+  });
+}
+
+function startListenerForSession(session: ZaloSession) {
+  if (!session.api || session.listener) return;
+  const listener = session.api.listener;
+  session.listener = listener;
+  listener.on('message', (message: unknown) => {
+    const normalized = normalizeZaloMessage(session, message);
+    if (!normalized.text) return;
+    session.messages = [
+      normalized,
+      ...session.messages.filter((item) => item.id !== normalized.id),
+    ].slice(0, 200);
+  });
+  listener.on('old_messages', (messages: unknown[]) => {
+    if (!Array.isArray(messages)) return;
+    const normalized = messages
+      .map((message) => normalizeZaloMessage(session, message))
+      .filter((message) => message.text);
+    session.messages = [...normalized, ...session.messages].slice(0, 200);
+  });
+  listener.start({retryOnClose: true});
+}
+
+function getGroupTitle(session: ZaloSession, threadId: string) {
+  return session.groups.find((group) => group.id === threadId)?.title || threadId;
+}
+
+function parseContentText(content: unknown, msgType = '') {
+  if (content == null) return '';
+  if (typeof content === 'string') return content;
+  if (typeof content !== 'object') return String(content);
+  const data = content as Record<string, any>;
+  if (typeof data.title === 'string') return data.title;
+  if (typeof data.text === 'string') return data.text;
+  if (typeof data.message === 'string') return data.message;
+  if (typeof data.description === 'string') return data.description;
+  if (typeof data.href === 'string') return data.href;
+  if (msgType === 'chat.photo') return '[Hình ảnh]';
+  if (msgType === 'chat.sticker') return '[Sticker]';
+  if (msgType === 'chat.voice') return '[Tin nhắn thoại]';
+  if (msgType === 'chat.video.msg') return '[Video]';
+  if (msgType === 'share.file') return `[Tệp] ${data.fileName || data.name || ''}`.trim();
+  if (msgType === 'chat.location.new') return '[Vị trí]';
+  if (msgType === 'chat.link') {
+    return [data.title, data.desc, data.href].filter(Boolean).join(' ');
+  }
+  return JSON.stringify(content);
+}
+
+function normalizeZaloMessage(session: ZaloSession, message: any): ZaloMessage {
+  const data = message?.data || message || {};
+  const threadId = String(message?.threadId || data.idTo || data.uidFrom || '');
+  const msgType = String(data.msgType || data.msg_type || '');
+  const text = parseContentText(data.content, msgType);
+  return {
+    conversationId: threadId,
+    conversationTitle:
+      Number(message?.type) === ThreadType.Group ? getGroupTitle(session, threadId) : data.dName || threadId,
+    createdAt: Number(data.ts || data.tsMsg || Date.now()),
+    id: String(data.msgId || data.cliMsgId || data.msgId2 || `${threadId}-${Date.now()}`),
+    msgType,
+    senderId: String(data.uidFrom || ''),
+    senderName: data.dName || data.srcName || '',
+    text,
+  };
 }

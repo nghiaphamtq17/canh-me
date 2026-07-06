@@ -50,6 +50,25 @@ type PaymentConfig = {
   contactZaloUrl?: string;
 };
 
+type ZaloGroup = {
+  avatarUrl: string;
+  id: string;
+  isWatching: boolean;
+  memberCount: number;
+  title: string;
+};
+
+type ZaloMessage = {
+  conversationId: string;
+  conversationTitle: string;
+  createdAt: number;
+  id: string;
+  msgType: string;
+  senderId: string;
+  senderName: string;
+  text: string;
+};
+
 type ZaloLinkState = {
   avatar?: string;
   displayName?: string;
@@ -70,55 +89,18 @@ const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
   {key: 'account', label: 'Tài khoản', icon: UserCircle},
 ];
 
-const demoPlans: Plan[] = [
-  {
-    id: 'demo-30-month',
-    name: '30 lượt/Tháng',
-    price: 109000,
-    periodLabel: 'Tháng',
-    durationDays: 30,
-    features: ['30 lượt sử dụng trong 30 ngày', 'Không reset số lượt mỗi ngày'],
-  },
-  {
-    id: 'demo-20-day',
-    name: '20 lượt/Ngày',
-    price: 269000,
-    periodLabel: 'Tháng',
-    durationDays: 30,
-    features: ['20 lượt sử dụng mỗi ngày', 'Reset số lượt sử dụng mỗi ngày'],
-  },
-  {
-    id: 'demo-quick',
-    name: 'Chỉ dùng nút xác nhận',
-    price: 169000,
-    periodLabel: 'Tháng',
-    durationDays: 30,
-    features: ['15 lượt sử dụng mỗi ngày', 'Dùng nút xác nhận nổi'],
-  },
-];
-
-const demoMessages = [
-  {id: 'm1', name: 'Nhóm Quận 1', text: 'Có tin phù hợp từ khóa canh me', time: '08:42', unread: 2, watching: true},
-  {id: 'm2', name: 'Nhóm Tân Bình', text: 'Đã lưu vào lịch sử chờ xử lý', time: '08:31', unread: 1, watching: true},
-  {id: 'm3', name: 'Nhóm Thủ Đức', text: 'Không khớp bộ lọc hiện tại', time: 'Hôm qua', unread: 0, watching: false},
-];
-
-const demoNotifications = [
-  {title: 'Canh me còn hiệu lực', body: 'Tin mới sẽ hiện số trên icon Canh me trong thời gian hiệu lực.'},
-  {title: 'Trial chưa mở lắng nghe', body: 'Tài khoản trial cần nâng cấp gói trước khi dùng tính năng realtime.'},
-  {title: 'PWA đang ở chế độ kiểm thử', body: 'Realtime cần server hoặc app native gửi dữ liệu về web.'},
-];
-
 export function MobilePwaApp() {
   const [activeTab, setActiveTab] = useState<TabKey>('watch');
   const [authMode, setAuthMode] = useState<AuthMode>('login');
   const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_API_BASE_URL);
   const [token, setTokenState] = useState('');
   const [user, setUser] = useState<User | null>(null);
-  const [plans, setPlans] = useState<Plan[]>(demoPlans);
+  const [plans, setPlans] = useState<Plan[]>([]);
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>({});
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
+  const [groups, setGroups] = useState<ZaloGroup[]>([]);
   const [linked, setLinked] = useState(false);
+  const [messages, setMessages] = useState<ZaloMessage[]>([]);
   const [qrCode, setQrCode] = useState('');
   const [qrImage, setQrImage] = useState('');
   const [zaloStatus, setZaloStatus] = useState('idle');
@@ -131,9 +113,17 @@ export function MobilePwaApp() {
   const [showWatchingNotificationsOnly, setShowWatchingNotificationsOnly] = useState(false);
 
   const loggedIn = Boolean(user);
-  const displayPlans = plans.length ? plans : demoPlans;
+  const displayPlans = plans;
   const canUseApp = Boolean(user && canListenForMessages(user));
-  const activeNotificationCount = canUseApp && linked ? 3 : 0;
+  const watchedGroupIds = useMemo(
+    () => new Set(groups.filter((group) => group.isWatching).map((group) => group.id)),
+    [groups],
+  );
+  const watchFeed = useMemo(
+    () => messages.filter((message) => watchedGroupIds.has(message.conversationId)),
+    [messages, watchedGroupIds],
+  );
+  const activeNotificationCount = canUseApp && linked ? watchFeed.length : 0;
 
   useEffect(() => {
     setApiBaseUrl((localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
@@ -164,6 +154,16 @@ export function MobilePwaApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canUseApp, linked, zaloStatus, token]);
 
+  useEffect(() => {
+    if (!canUseApp || !linked) return;
+    refreshZaloData().catch((error) => notify(error.message));
+    const timer = window.setInterval(() => {
+      loadZaloMessages().catch((error) => notify(error.message));
+    }, 1500);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUseApp, linked, token]);
+
   const header = useMemo(() => {
     const map: Record<TabKey, {title: string; subtitle: string}> = {
       watch: {title: 'Canh me', subtitle: canUseApp ? 'Hãy luôn mở ứng dụng' : 'Cần nâng cấp'},
@@ -191,10 +191,11 @@ export function MobilePwaApp() {
     const status = data.status || 'idle';
     setZaloStatus(status);
     setQrCode(data.qrCode || '');
-    setQrImage(data.qrImage || '');
+      setQrImage(data.qrImage || '');
     if (data.linked || status === 'logged_in') {
       setLinkedState(true);
       setLinkStatus('Đã liên kết tài khoản Zalo.');
+      refreshZaloData().catch((error) => notify(error.message));
       return;
     }
     setLinkedState(false);
@@ -254,7 +255,7 @@ export function MobilePwaApp() {
         apiFetch<PaymentConfig>('/payment-config', {}, authToken),
       ]);
       setUser(me);
-      setPlans(Array.isArray(livePlans) && livePlans.length ? livePlans : demoPlans);
+      setPlans(Array.isArray(livePlans) ? livePlans : []);
       setPaymentConfig(config || {});
     } finally {
       setLoadingText('');
@@ -348,6 +349,28 @@ export function MobilePwaApp() {
     applyZaloLinkState(data);
   }
 
+  async function refreshZaloData() {
+    await Promise.all([loadZaloGroups(), loadZaloMessages()]);
+  }
+
+  async function loadZaloGroups() {
+    const data = (await zaloFetch('/api/zalo/groups')) as unknown as {groups?: ZaloGroup[]};
+    setGroups(Array.isArray(data.groups) ? data.groups : []);
+  }
+
+  async function loadZaloMessages() {
+    const data = (await zaloFetch('/api/zalo/messages')) as unknown as {messages?: ZaloMessage[]};
+    setMessages(Array.isArray(data.messages) ? data.messages : []);
+  }
+
+  async function toggleGroupWatching(groupId: string, isWatching: boolean) {
+    const data = (await zaloFetch('/api/zalo/groups', {
+      method: 'PATCH',
+      body: JSON.stringify({groupId, isWatching}),
+    })) as unknown as {groups?: ZaloGroup[]};
+    setGroups(Array.isArray(data.groups) ? data.groups : []);
+  }
+
   if (!loggedIn) {
     return (
       <AuthGate
@@ -388,6 +411,8 @@ export function MobilePwaApp() {
             onOpenAccount={() => setActiveTab('account')}
             onOpenMessages={() => setActiveTab('messages')}
             onStartLink={startLinkFlow}
+            watchFeed={watchFeed}
+            watchedGroupsCount={watchedGroupIds.size}
           />
         )}
         {activeTab === 'messages' && (
@@ -395,9 +420,12 @@ export function MobilePwaApp() {
             canUseApp={canUseApp}
             linked={linked}
             messageSubTab={messageSubTab}
+            groups={groups}
+            messages={messages}
             onMessageSubTabChange={setMessageSubTab}
             onOpenAccount={() => setActiveTab('account')}
             onOpenWatch={() => setActiveTab('watch')}
+            onToggleGroup={toggleGroupWatching}
           />
         )}
         {activeTab === 'settings' && (
@@ -420,6 +448,7 @@ export function MobilePwaApp() {
         {activeTab === 'notifications' && (
           <NotificationsScreen
             showWatchingOnly={showWatchingNotificationsOnly}
+            messages={showWatchingNotificationsOnly ? watchFeed : messages}
             onToggleWatchingOnly={() => setShowWatchingNotificationsOnly((value) => !value)}
           />
         )}
@@ -564,6 +593,8 @@ function WatchScreen({
   onOpenAccount,
   onOpenMessages,
   onStartLink,
+  watchedGroupsCount,
+  watchFeed,
 }: {
   canUseApp: boolean;
   linked: boolean;
@@ -574,6 +605,8 @@ function WatchScreen({
   onOpenAccount: () => void;
   onOpenMessages: () => void;
   onStartLink: () => void;
+  watchedGroupsCount: number;
+  watchFeed: ZaloMessage[];
 }) {
   if (!canUseApp) {
     return <UpgradeRequiredCard onOpenAccount={onOpenAccount} />;
@@ -593,22 +626,36 @@ function WatchScreen({
     <>
       <section className="panel">
         <div className="panel-title">
-          <h2>Đang chờ tin mới</h2>
+          <h2>{watchedGroupsCount ? 'Đang chờ tin mới' : 'Chưa bật nhóm canh'}</h2>
           <button className="text-button" type="button" onClick={onOpenMessages}>
             Chọn nhóm
           </button>
         </div>
-        <p className="muted">App đang lắng nghe 2 nhóm. Khi có tin mới, card xác nhận sẽ xuất hiện rõ ở màn hình này.</p>
+        <p className="muted">
+          {watchedGroupsCount
+            ? `App đang lắng nghe ${watchedGroupsCount} nhóm. Khi có tin mới, card xác nhận sẽ xuất hiện ở đây.`
+            : 'Vào tab Tin nhắn và bật nhóm bạn muốn lắng nghe.'}
+        </p>
       </section>
       <section className="panel">
         <div className="panel-title">
           <h2>Tin khớp gần đây</h2>
           <Search size={20} color="var(--muted)" />
         </div>
-        <div className="feed-list">
-          <RideCard group="Nhóm Quận 1" sender="Anh Minh" text="Có tin mới chứa từ khóa canh me, đang còn hiệu lực." />
-          <RideCard group="Nhóm Tân Bình" sender="Zalo" text="Tin phù hợp đã được lưu vào lịch sử kiểm thử." />
-        </div>
+        {watchFeed.length ? (
+          <div className="feed-list">
+            {watchFeed.map((message) => (
+              <RideCard
+                key={message.id}
+                group={message.conversationTitle}
+                sender={message.senderName || 'Zalo'}
+                text={message.text}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="muted">Chưa có tin mới từ nhóm đang canh.</p>
+        )}
       </section>
     </>
   );
@@ -669,18 +716,24 @@ function LinkAccountCard({
 
 function MessagesScreen({
   canUseApp,
+  groups,
   linked,
   messageSubTab,
+  messages,
   onMessageSubTabChange,
   onOpenAccount,
   onOpenWatch,
+  onToggleGroup,
 }: {
   canUseApp: boolean;
+  groups: ZaloGroup[];
   linked: boolean;
   messageSubTab: 'all' | 'watching' | 'history';
+  messages: ZaloMessage[];
   onMessageSubTabChange: (value: 'all' | 'watching' | 'history') => void;
   onOpenAccount: () => void;
   onOpenWatch: () => void;
+  onToggleGroup: (groupId: string, isWatching: boolean) => void;
 }) {
   if (!canUseApp) return <UpgradeRequiredCard onOpenAccount={onOpenAccount} />;
   if (!linked) {
@@ -694,10 +747,8 @@ function MessagesScreen({
       </section>
     );
   }
-  const list =
-    messageSubTab === 'watching'
-      ? demoMessages.filter((item) => item.watching)
-      : demoMessages;
+  const visibleGroups =
+    messageSubTab === 'watching' ? groups.filter((group) => group.isWatching) : groups;
   return (
     <>
       <section className="panel">
@@ -715,25 +766,42 @@ function MessagesScreen({
       </section>
       <section className="panel">
         {messageSubTab === 'history' ? (
-          <div className="feed-list">
-            <RideCard group="Nhóm Quận 1" sender="Anh Minh" text="Đã xác nhận tin lúc 08:42." />
-          </div>
+          messages.length ? (
+            <div className="feed-list">
+              {messages.map((message) => (
+                <RideCard
+                  key={message.id}
+                  group={message.conversationTitle}
+                  sender={message.senderName || 'Zalo'}
+                  text={message.text}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="muted">Chưa có lịch sử tin nhắn.</p>
+          )
         ) : (
-          <div className="feed-list">
-            {list.map((message) => (
-              <article className="message-row" key={message.id}>
-                <div className="avatar">{message.name.slice(0, 1)}</div>
+          visibleGroups.length ? (
+            <div className="feed-list">
+              {visibleGroups.map((group) => (
+              <article className="message-row" key={group.id}>
+                <div className="avatar">{group.title.slice(0, 1) || 'Z'}</div>
                 <div className="row-main">
-                  <h3>{message.name}</h3>
-                  <p>{message.text}</p>
+                  <h3>{group.title}</h3>
+                  <p>{group.memberCount} thành viên</p>
                 </div>
-                <div>
-                  <span className="mini-label">{message.time}</span>
-                  {message.unread > 0 && <span className="badge">{message.unread}</span>}
-                </div>
+                <button
+                  className={`toggle-pill ${group.isWatching ? 'active' : ''}`}
+                  type="button"
+                  onClick={() => onToggleGroup(group.id, !group.isWatching)}>
+                  {group.isWatching ? 'Đang canh' : 'Bật'}
+                </button>
               </article>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">Chưa tải được danh sách nhóm từ Zalo.</p>
+          )
         )}
       </section>
     </>
@@ -741,9 +809,11 @@ function MessagesScreen({
 }
 
 function NotificationsScreen({
+  messages,
   showWatchingOnly,
   onToggleWatchingOnly,
 }: {
+  messages: ZaloMessage[];
   showWatchingOnly: boolean;
   onToggleWatchingOnly: () => void;
 }) {
@@ -753,17 +823,21 @@ function NotificationsScreen({
         {showWatchingOnly ? 'Đang xem tin nhóm đã đánh dấu' : 'Hiển thị toàn bộ tin nhắn đến các nhóm đã đánh dấu'}
       </button>
       <section className="panel">
-        <div className="feed-list">
-          {demoNotifications.map((item) => (
-            <article className="notification-row" key={item.title}>
+        {messages.length ? (
+          <div className="feed-list">
+            {messages.map((message) => (
+            <article className="notification-row" key={message.id}>
               <Bell size={22} color="var(--accent)" />
               <div className="row-main">
-                <h3>{item.title}</h3>
-                <p>{item.body}</p>
+                <h3>{message.conversationTitle}</h3>
+                <p>{message.text}</p>
               </div>
             </article>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">Chưa có tin mới.</p>
+        )}
       </section>
     </>
   );
@@ -904,8 +978,9 @@ function AccountScreen({
           <h2>Bảng giá</h2>
           <span className="badge">{displayPlans.length}</span>
         </div>
-        <div className="plans-list">
-          {displayPlans.map((plan) => (
+        {displayPlans.length ? (
+          <div className="plans-list">
+            {displayPlans.map((plan) => (
             <article className="plan-card" key={plan._id || plan.id || plan.name}>
               <header>
                 <div>
@@ -923,8 +998,11 @@ function AccountScreen({
                 Chọn gói này
               </button>
             </article>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">Chưa tải được bảng giá từ backend.</p>
+        )}
         {!paymentConfig.qrImageUrl && <p className="notice">Nếu API chưa có QR, modal sẽ hiển thị trạng thái chờ cấu hình.</p>}
       </section>
       <section className="panel">
