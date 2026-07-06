@@ -528,6 +528,34 @@ h3 {
   border-color: var(--accent);
 }
 
+.password-control {
+  position: relative;
+  display: block;
+}
+
+.password-control input {
+  padding-right: 48px;
+}
+
+.password-control button {
+  position: absolute;
+  top: 50%;
+  right: 9px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  transform: translateY(-50%);
+}
+
+.password-control button:active {
+  background: var(--surface-2);
+}
+
 .form-grid {
   display: grid;
   gap: 12px;

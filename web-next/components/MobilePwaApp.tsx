@@ -2,6 +2,8 @@
 
 import {
   Bell,
+  Eye,
+  EyeOff,
   Home,
   Loader2,
   MessageCircle,
@@ -816,6 +818,8 @@ function AuthGate({
   onLogin: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const isRegister = authMode === 'register';
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordType = showPassword ? 'text' : 'password';
   return (
     <div className="auth-shell">
       {showInstallHint && (
@@ -850,12 +854,28 @@ function AuthGate({
           </label>
           <label className="field">
             <span>Mật khẩu</span>
-            <input name="password" type="password" autoComplete="current-password" minLength={6} required />
+            <span className="password-control">
+              <input name="password" type={passwordType} autoComplete="current-password" minLength={6} required />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                onClick={() => setShowPassword((value) => !value)}>
+                {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+              </button>
+            </span>
           </label>
           {isRegister && (
             <label className="field">
               <span>Nhập lại mật khẩu</span>
-              <input name="confirmPassword" type="password" minLength={6} required />
+              <span className="password-control">
+                <input name="confirmPassword" type={passwordType} minLength={6} required />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Ẩn mật khẩu nhập lại' : 'Hiện mật khẩu nhập lại'}
+                  onClick={() => setShowPassword((value) => !value)}>
+                  {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                </button>
+              </span>
             </label>
           )}
           <button className="primary-button" type="submit">
