@@ -34,6 +34,11 @@ type ZaloSession = {
   status: ZaloSessionStatus;
 };
 
+export type ZaloEvent = {
+  payload: unknown;
+  type: string;
+};
+
 export type ZaloGroup = {
   avatarUrl: string;
   id: string;
@@ -54,11 +59,15 @@ export type ZaloMessage = {
 };
 
 const globalForZalo = globalThis as typeof globalThis & {
+  __canhMeZaloSubscribers?: Map<string, Set<(event: ZaloEvent) => void>>;
   __canhMeZaloSessions?: Map<string, ZaloSession>;
 };
 
 const sessions = globalForZalo.__canhMeZaloSessions ?? new Map<string, ZaloSession>();
 globalForZalo.__canhMeZaloSessions = sessions;
+const subscribers =
+  globalForZalo.__canhMeZaloSubscribers ?? new Map<string, Set<(event: ZaloEvent) => void>>();
+globalForZalo.__canhMeZaloSubscribers = subscribers;
 
 function normalizeQrImage(image: unknown) {
   const value = String(image || '');
@@ -94,12 +103,47 @@ function publicSession(session: ZaloSession | undefined) {
   };
 }
 
+function emitZaloEvent(key: string, type: string, payload: unknown) {
+  const listeners = subscribers.get(key);
+  if (!listeners?.size) return;
+  const event = {payload, type};
+  for (const listener of listeners) {
+    listener(event);
+  }
+}
+
+function emitSessionStatus(key: string, session: ZaloSession) {
+  emitZaloEvent(key, 'zalo:status', publicSession(session));
+}
+
+export function subscribeZaloEvents(
+  authHeader: string | null,
+  listener: (event: ZaloEvent) => void,
+) {
+  const key = getSessionKey(authHeader);
+  const listeners = subscribers.get(key) ?? new Set<(event: ZaloEvent) => void>();
+  listeners.add(listener);
+  subscribers.set(key, listeners);
+
+  const session = sessions.get(key);
+  listener({payload: publicSession(session), type: 'zalo:status'});
+  if (session?.groups.length) listener({payload: {groups: session.groups}, type: 'groups:list'});
+  if (session?.messages.length) listener({payload: {messages: session.messages}, type: 'messages:list'});
+
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) subscribers.delete(key);
+  };
+}
+
 export function getZaloSession(authHeader: string | null) {
   return publicSession(sessions.get(getSessionKey(authHeader)));
 }
 
 export function unlinkZaloSession(authHeader: string | null) {
-  sessions.delete(getSessionKey(authHeader));
+  const key = getSessionKey(authHeader);
+  sessions.delete(key);
+  emitZaloEvent(key, 'zalo:status', publicSession(undefined));
   return publicSession(undefined);
 }
 
@@ -122,6 +166,7 @@ export function startZaloQrSession(authHeader: string | null) {
     timings: {start: Date.now()},
   };
   sessions.set(key, session);
+  emitSessionStatus(key, session);
 
   void runLoginQr(session, key);
   return publicSession(session);
@@ -150,6 +195,8 @@ async function runLoginQr(session: ZaloSession, key: string) {
           current.qrCode = event.data.code;
           current.qrImage = normalizeQrImage(event.data.image);
           current.timings.qrGenerated = Date.now();
+          emitSessionStatus(key, current);
+          emitZaloEvent(key, 'qr:generated', publicSession(current));
         }
 
         if (event.type === LoginQRCallbackEventType.QRCodeScanned) {
@@ -159,6 +206,8 @@ async function runLoginQr(session: ZaloSession, key: string) {
             avatar: event.data?.avatar || '',
             displayName: event.data?.display_name || '',
           };
+          emitSessionStatus(key, current);
+          emitZaloEvent(key, 'qr:scanned', publicSession(current));
         }
 
         if (event.type === LoginQRCallbackEventType.GotLoginInfo) {
@@ -170,14 +219,18 @@ async function runLoginQr(session: ZaloSession, key: string) {
             language: 'vi',
             userAgent: event.data?.userAgent || USER_AGENT,
           };
+          emitSessionStatus(key, current);
+          emitZaloEvent(key, 'zalo:finalizing', publicSession(current));
         }
 
         if (event.type === LoginQRCallbackEventType.QRCodeExpired) {
           current.status = 'expired';
+          emitSessionStatus(key, current);
         }
 
         if (event.type === LoginQRCallbackEventType.QRCodeDeclined) {
           current.status = 'declined';
+          emitSessionStatus(key, current);
         }
       },
     );
@@ -187,24 +240,29 @@ async function runLoginQr(session: ZaloSession, key: string) {
     current.api = api;
     current.status = 'logged_in';
     current.timings.loginResolved = Date.now();
-    void prepareLoggedInSession(current);
+    emitSessionStatus(key, current);
+    emitZaloEvent(key, 'zalo:logged_in', publicSession(current));
+    void prepareLoggedInSession(current, key);
   } catch (error) {
     const current = sessions.get(key);
     if (!current || current.sessionId !== session.sessionId) return;
     current.status = 'error';
     current.error = error instanceof Error ? error.message : String(error);
+    emitSessionStatus(key, current);
   }
 }
 
-async function prepareLoggedInSession(session: ZaloSession) {
+async function prepareLoggedInSession(session: ZaloSession, key: string) {
   try {
     session.timings.prepareStart = Date.now();
     await refreshGroupsForSession(session);
     session.timings.groupsFetched = Date.now();
-    startListenerForSession(session);
+    emitZaloEvent(key, 'groups:list', {groups: session.groups});
+    startListenerForSession(session, key);
     session.timings.listenerStarted = Date.now();
   } catch (error) {
     session.error = error instanceof Error ? error.message : String(error);
+    emitSessionStatus(key, session);
   }
 }
 
@@ -233,6 +291,7 @@ export function updateZaloGroupWatching(
   session.groups = session.groups.map((group) =>
     group.id === groupId ? {...group, isWatching} : group,
   );
+  emitZaloEvent(getSessionKey(authHeader), 'groups:list', {groups: session.groups});
   return {groups: session.groups};
 }
 
@@ -256,7 +315,7 @@ async function refreshGroupsForSession(session: ZaloSession) {
   });
 }
 
-function startListenerForSession(session: ZaloSession) {
+function startListenerForSession(session: ZaloSession, key: string) {
   if (!session.api || session.listener) return;
   const listener = session.api.listener;
   session.listener = listener;
@@ -267,6 +326,7 @@ function startListenerForSession(session: ZaloSession) {
       normalized,
       ...session.messages.filter((item) => item.id !== normalized.id),
     ].slice(0, 200);
+    emitZaloEvent(key, 'message:new', {message: normalized});
   });
   listener.on('old_messages', (messages: unknown[]) => {
     if (!Array.isArray(messages)) return;
@@ -274,6 +334,7 @@ function startListenerForSession(session: ZaloSession) {
       .map((message) => normalizeZaloMessage(session, message))
       .filter((message) => message.text);
     session.messages = [...normalized, ...session.messages].slice(0, 200);
+    emitZaloEvent(key, 'messages:list', {messages: session.messages});
   });
   listener.start({retryOnClose: true});
 }

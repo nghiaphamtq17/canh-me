@@ -110,6 +110,7 @@ export function MobilePwaApp() {
   const [keywords, setKeywords] = useState(['tin', 'đón', 'sân bay']);
   const [keywordDraft, setKeywordDraft] = useState('');
   const [messageSubTab, setMessageSubTab] = useState<'all' | 'watching' | 'history'>('all');
+  const [messageSearch, setMessageSearch] = useState('');
   const [showWatchingNotificationsOnly, setShowWatchingNotificationsOnly] = useState(false);
 
   const loggedIn = Boolean(user);
@@ -145,24 +146,39 @@ export function MobilePwaApp() {
   }, [token]);
 
   useEffect(() => {
-    if (!canUseApp || linked) return;
-    if (!['creating_qr', 'qr_generated', 'scanned', 'finalizing'].includes(zaloStatus)) return;
-    const timer = window.setInterval(() => {
-      pollZaloStatus().catch((error) => notify(error.message));
-    }, zaloStatus === 'scanned' || zaloStatus === 'finalizing' ? 650 : 1000);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canUseApp, linked, zaloStatus, token]);
+    if (!token || !canUseApp) return;
+    const events = new EventSource(`/api/zalo/events?token=${encodeURIComponent(token)}`);
 
-  useEffect(() => {
-    if (!canUseApp || !linked) return;
-    refreshZaloData().catch((error) => notify(error.message));
-    const timer = window.setInterval(() => {
-      loadZaloMessages().catch((error) => notify(error.message));
-    }, 1500);
-    return () => window.clearInterval(timer);
+    const readPayload = <T,>(event: MessageEvent<string>) => JSON.parse(event.data) as T;
+    const applyStatusEvent = (event: MessageEvent<string>) => {
+      applyZaloLinkState(readPayload<ZaloLinkState>(event));
+    };
+
+    events.addEventListener('zalo:status', applyStatusEvent);
+    events.addEventListener('qr:generated', applyStatusEvent);
+    events.addEventListener('qr:scanned', applyStatusEvent);
+    events.addEventListener('zalo:finalizing', applyStatusEvent);
+    events.addEventListener('zalo:logged_in', applyStatusEvent);
+    events.addEventListener('groups:list', (event) => {
+      const data = readPayload<{groups?: ZaloGroup[]}>(event as MessageEvent<string>);
+      setGroups(Array.isArray(data.groups) ? data.groups : []);
+    });
+    events.addEventListener('messages:list', (event) => {
+      const data = readPayload<{messages?: ZaloMessage[]}>(event as MessageEvent<string>);
+      setMessages(Array.isArray(data.messages) ? data.messages : []);
+    });
+    events.addEventListener('message:new', (event) => {
+      const data = readPayload<{message?: ZaloMessage}>(event as MessageEvent<string>);
+      if (!data.message) return;
+      setMessages((current) => [
+        data.message!,
+        ...current.filter((message) => message.id !== data.message!.id),
+      ].slice(0, 200));
+    });
+
+    return () => events.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canUseApp, linked, token]);
+  }, [canUseApp, token]);
 
   const header = useMemo(() => {
     const map: Record<TabKey, {title: string; subtitle: string}> = {
@@ -191,7 +207,7 @@ export function MobilePwaApp() {
     const status = data.status || 'idle';
     setZaloStatus(status);
     setQrCode(data.qrCode || '');
-      setQrImage(data.qrImage || '');
+    setQrImage(data.qrImage || '');
     if (data.linked || status === 'logged_in') {
       setLinkedState(true);
       setLinkStatus('Đã liên kết tài khoản Zalo.');
@@ -335,18 +351,10 @@ export function MobilePwaApp() {
     zaloFetch('/api/zalo/start', {method: 'POST'})
       .then((data) => {
         applyZaloLinkState(data);
-        window.setTimeout(() => {
-          pollZaloStatus().catch((error) => notify(error.message));
-        }, 350);
         notify('Đã gửi yêu cầu tạo QR Zalo.');
       })
       .catch((error) => notify(error instanceof Error ? error.message : 'Không lấy được QR.'))
       .finally(() => setLoadingText(''));
-  }
-
-  async function pollZaloStatus() {
-    const data = await zaloFetch('/api/zalo/status');
-    applyZaloLinkState(data);
   }
 
   async function refreshZaloData() {
@@ -422,9 +430,11 @@ export function MobilePwaApp() {
             messageSubTab={messageSubTab}
             groups={groups}
             messages={messages}
+            searchValue={messageSearch}
             onMessageSubTabChange={setMessageSubTab}
             onOpenAccount={() => setActiveTab('account')}
             onOpenWatch={() => setActiveTab('watch')}
+            onSearchChange={setMessageSearch}
             onToggleGroup={toggleGroupWatching}
           />
         )}
@@ -720,9 +730,11 @@ function MessagesScreen({
   linked,
   messageSubTab,
   messages,
+  searchValue,
   onMessageSubTabChange,
   onOpenAccount,
   onOpenWatch,
+  onSearchChange,
   onToggleGroup,
 }: {
   canUseApp: boolean;
@@ -730,9 +742,11 @@ function MessagesScreen({
   linked: boolean;
   messageSubTab: 'all' | 'watching' | 'history';
   messages: ZaloMessage[];
+  searchValue: string;
   onMessageSubTabChange: (value: 'all' | 'watching' | 'history') => void;
   onOpenAccount: () => void;
   onOpenWatch: () => void;
+  onSearchChange: (value: string) => void;
   onToggleGroup: (groupId: string, isWatching: boolean) => void;
 }) {
   if (!canUseApp) return <UpgradeRequiredCard onOpenAccount={onOpenAccount} />;
@@ -747,8 +761,22 @@ function MessagesScreen({
       </section>
     );
   }
-  const visibleGroups =
-    messageSubTab === 'watching' ? groups.filter((group) => group.isWatching) : groups;
+  const normalizedSearch = searchValue.trim().toLowerCase();
+  const tabGroups = messageSubTab === 'watching' ? groups.filter((group) => group.isWatching) : groups;
+  const visibleGroups = normalizedSearch
+    ? tabGroups.filter((group) =>
+        [group.title, String(group.memberCount)].some((value) =>
+          value.toLowerCase().includes(normalizedSearch),
+        ),
+      )
+    : tabGroups;
+  const visibleMessages = normalizedSearch
+    ? messages.filter((message) =>
+        [message.conversationTitle, message.senderName, message.text].some((value) =>
+          value.toLowerCase().includes(normalizedSearch),
+        ),
+      )
+    : messages;
   return (
     <>
       <section className="panel">
@@ -763,12 +791,26 @@ function MessagesScreen({
             Lịch sử nhận
           </button>
         </div>
+        <label className="search-field">
+          <Search size={19} />
+          <input
+            aria-label="Tìm kiếm tin nhắn hoặc nhóm"
+            placeholder={messageSubTab === 'history' ? 'Tìm tin nhắn, nhóm, người gửi' : 'Tìm nhóm Zalo'}
+            value={searchValue}
+            onChange={(event) => onSearchChange(event.target.value)}
+          />
+          {searchValue && (
+            <button type="button" aria-label="Xóa tìm kiếm" onClick={() => onSearchChange('')}>
+              <X size={17} />
+            </button>
+          )}
+        </label>
       </section>
       <section className="panel">
         {messageSubTab === 'history' ? (
-          messages.length ? (
+          visibleMessages.length ? (
             <div className="feed-list">
-              {messages.map((message) => (
+              {visibleMessages.map((message) => (
                 <RideCard
                   key={message.id}
                   group={message.conversationTitle}
@@ -778,7 +820,7 @@ function MessagesScreen({
               ))}
             </div>
           ) : (
-            <p className="muted">Chưa có lịch sử tin nhắn.</p>
+            <p className="muted">{searchValue ? 'Không tìm thấy tin nhắn phù hợp.' : 'Chưa có lịch sử tin nhắn.'}</p>
           )
         ) : (
           visibleGroups.length ? (
@@ -800,7 +842,7 @@ function MessagesScreen({
               ))}
             </div>
           ) : (
-            <p className="muted">Chưa tải được danh sách nhóm từ Zalo.</p>
+            <p className="muted">{searchValue ? 'Không tìm thấy nhóm phù hợp.' : 'Chưa tải được danh sách nhóm từ Zalo.'}</p>
           )
         )}
       </section>

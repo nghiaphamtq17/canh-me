@@ -292,15 +292,21 @@ h3 {
   padding: 13px;
 }
 
+.message-row {
+  min-height: 74px;
+  border-radius: 22px;
+  background: #1d1d1f;
+}
+
 .avatar {
   display: grid;
   place-items: center;
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  border-radius: 999px;
-  color: #ffffff;
-  background: linear-gradient(135deg, #3557ff, #21d0c3);
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  color: var(--accent);
+  background: #183044;
   font-weight: 900;
 }
 
@@ -312,6 +318,12 @@ h3 {
 .row-main p {
   overflow: hidden;
   color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-main h3 {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -349,6 +361,7 @@ h3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  margin-bottom: 12px;
 }
 
 .message-sub-tabs button {
@@ -364,6 +377,47 @@ h3 {
 .message-sub-tabs button.active {
   color: #061015;
   background: var(--accent);
+}
+
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--muted);
+  background: #17181d;
+}
+
+.search-field:focus-within {
+  border-color: rgba(57, 167, 255, 0.72);
+}
+
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  color: var(--text);
+  background: transparent;
+}
+
+.search-field input::placeholder {
+  color: #737b88;
+}
+
+.search-field button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--surface-2);
 }
 
 .field {
