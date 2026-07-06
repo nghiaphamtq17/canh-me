@@ -69,6 +69,10 @@ type ZaloGroup = {
   title: string;
 };
 
+type StoredZaloGroup = ZaloGroup & {
+  zaloGroupId?: string;
+};
+
 type ZaloMessage = {
   conversationId: string;
   conversationTitle: string;
@@ -371,6 +375,8 @@ export function MobilePwaApp() {
   }
 
   function getZaloAccountFromState(data: ZaloLinkState): ZaloAccount {
+    const hasAccountData = Boolean(data.zaloAccountId || data.zaloAccountName || data.displayName);
+    if (!hasAccountData) return zaloAccountRef.current;
     return {
       avatar: data.zaloAccountAvatar || data.avatar || '',
       id: data.zaloAccountId || data.displayName || 'default',
@@ -415,9 +421,20 @@ export function MobilePwaApp() {
       refreshZaloData(nextZaloAccount).catch((error) => notify(error.message));
       return;
     }
+    if (status === 'idle') {
+      setLinked(false);
+      localStorage.setItem(LINKED_KEY, 'false');
+      if (nextZaloAccount.id && nextZaloAccount.id !== 'default') {
+        setLinkStatus('Đã tải nhóm đã lưu. Liên kết lại Zalo để lắng nghe tin mới.');
+      } else {
+        setLinkStatus('Chưa liên kết Zalo.');
+      }
+      return;
+    }
     setLinkedState(false);
-    setGroups([]);
-    setMessages([]);
+    if (status === 'error' || status === 'declined' || status === 'expired') {
+      setMessages([]);
+    }
     if (status === 'creating_qr') setLinkStatus('Đang tạo mã QR Zalo...');
     else if (status === 'qr_generated') setLinkStatus('Quét QR bằng Zalo để liên kết.');
     else if (status === 'scanned') {
@@ -496,6 +513,11 @@ export function MobilePwaApp() {
       setPlans(Array.isArray(livePlans) ? livePlans : []);
       setPaymentConfig(config || {});
       if (remoteSettings) setSettings(normalizeSettings(remoteSettings));
+      const savedZaloAccount = readSavedZaloAccount();
+      if (savedZaloAccount.id && savedZaloAccount.id !== 'default') {
+        setZaloAccountState(savedZaloAccount);
+        await loadStoredZaloGroups(savedZaloAccount, authToken);
+      }
     } finally {
       setLoadingText('');
     }
@@ -608,12 +630,34 @@ export function MobilePwaApp() {
       .catch(() => undefined);
   }
 
+  async function loadStoredZaloGroups(account = zaloAccountRef.current, authToken = token) {
+    if (!authToken || !account.id || account.id === 'default') return;
+    const query = new URLSearchParams({zaloAccountId: account.id}).toString();
+    const storedGroups = await apiFetch<StoredZaloGroup[]>(`/zalo-groups?${query}`, {}, authToken).catch(() => []);
+    const normalizedGroups = normalizeStoredZaloGroups(storedGroups);
+    setGroups(normalizedGroups);
+    if (normalizedGroups.length) {
+      setLinkStatus('Đã tải lại nhóm đã lưu. Liên kết Zalo để lắng nghe tin mới.');
+    }
+  }
+
   async function loadZaloMessages() {
     const data = (await zaloFetch('/api/zalo/messages')) as unknown as {messages?: ZaloMessage[]};
     setMessages(Array.isArray(data.messages) ? data.messages : []);
   }
 
   async function toggleGroupWatching(groupId: string, isWatching: boolean) {
+    if (!linked) {
+      const nextGroups = groups.map((group) =>
+        group.id === groupId ? {...group, isWatching} : group,
+      );
+      setGroups(nextGroups);
+      await persistStoredGroupWatching(groupId, isWatching).catch((error) => {
+        setGroups(groups);
+        notify(error instanceof Error ? error.message : 'Không lưu được nhóm.');
+      });
+      return;
+    }
     const data = (await zaloFetch('/api/zalo/groups', {
       method: 'PATCH',
       body: JSON.stringify({groupId, isWatching}),
@@ -621,6 +665,16 @@ export function MobilePwaApp() {
     const nextGroups = Array.isArray(data.groups) ? data.groups : [];
     setGroups(nextGroups);
     syncZaloGroupsToBackend(nextGroups, zaloAccountRef.current).catch(() => undefined);
+  }
+
+  async function persistStoredGroupWatching(groupId: string, isWatching: boolean) {
+    const account = zaloAccountRef.current;
+    if (!token || !account.id || account.id === 'default') return;
+    const query = new URLSearchParams({zaloAccountId: account.id}).toString();
+    await apiFetch(`/zalo-groups/${encodeURIComponent(groupId)}?${query}`, {
+      method: 'PATCH',
+      body: JSON.stringify({isWatching}),
+    });
   }
 
   async function syncZaloGroupsToBackend(nextGroups = groups, account = zaloAccountRef.current) {
@@ -653,6 +707,16 @@ export function MobilePwaApp() {
     return sourceGroups.map((group) => ({
       ...group,
       isWatching: watchingMap.get(group.id) ?? group.isWatching,
+    }));
+  }
+
+  function normalizeStoredZaloGroups(storedGroups: StoredZaloGroup[]) {
+    return storedGroups.map((group) => ({
+      avatarUrl: group.avatarUrl || '',
+      id: group.zaloGroupId || group.id,
+      isWatching: Boolean(group.isWatching),
+      memberCount: Number(group.memberCount || 0),
+      title: group.title || group.zaloGroupId || group.id,
     }));
   }
 
@@ -1317,7 +1381,8 @@ function MessagesScreen({
   onToggleGroup: (groupId: string, isWatching: boolean) => void;
 }) {
   if (!canUseApp) return <UpgradeRequiredCard onOpenAccount={onOpenAccount} />;
-  if (!linked) {
+  const hasSavedGroups = groups.length > 0;
+  if (!linked && !hasSavedGroups) {
     return (
       <section className="empty-card">
         <h2>Chưa liên kết Zalo</h2>
@@ -1346,6 +1411,11 @@ function MessagesScreen({
     : messages;
   return (
     <>
+      {!linked && hasSavedGroups && (
+        <section className="panel">
+          <p className="muted">Đang hiển thị nhóm đã lưu. Liên kết lại Zalo để lắng nghe tin mới.</p>
+        </section>
+      )}
       <section className="panel">
         <div className="message-sub-tabs">
           <button className={messageSubTab === 'all' ? 'active' : ''} type="button" onClick={() => onMessageSubTabChange('all')}>
