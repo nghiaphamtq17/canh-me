@@ -1,0 +1,1079 @@
+'use client';
+
+import {
+  Bell,
+  CheckCircle2,
+  Home,
+  Info,
+  Loader2,
+  MessageCircle,
+  RefreshCw,
+  Search,
+  Settings,
+  UserCircle,
+  X,
+} from 'lucide-react';
+import {FormEvent, useEffect, useMemo, useState} from 'react';
+
+const DEFAULT_API_BASE_URL = 'https://canh-me.vercel.app';
+const TOKEN_KEY = 'canh-me-next-token';
+const API_BASE_KEY = 'canh-me-next-api-base';
+const LINKED_KEY = 'canh-me-next-linked-demo';
+const QR_TTL_MS = 120000;
+
+type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
+type AuthMode = 'login' | 'register';
+
+type User = {
+  id: string;
+  phone: string;
+  fullName: string;
+  subscriptionStatus: string;
+  subscriptionExpiresAt?: string;
+  subscriptionPlanName?: string;
+  subscriptionPlanNotificationsEnabled?: boolean;
+};
+
+type Plan = {
+  _id?: string;
+  id?: string;
+  name: string;
+  price: number;
+  periodLabel?: string;
+  durationDays?: number;
+  usageLimit?: number;
+  resetPeriod?: string;
+  features?: string[];
+};
+
+type PaymentConfig = {
+  qrImageUrl?: string;
+  contactZaloUrl?: string;
+};
+
+const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
+  {key: 'watch', label: 'Canh me', icon: Home},
+  {key: 'messages', label: 'Tin nhắn', icon: MessageCircle},
+  {key: 'settings', label: 'Cài đặt', icon: Settings},
+  {key: 'notifications', label: 'Thông báo', icon: Bell},
+  {key: 'account', label: 'Tài khoản', icon: UserCircle},
+];
+
+const demoPlans: Plan[] = [
+  {
+    id: 'demo-30-month',
+    name: '30 lượt/Tháng',
+    price: 109000,
+    periodLabel: 'Tháng',
+    durationDays: 30,
+    features: ['30 lượt sử dụng trong 30 ngày', 'Không reset số lượt mỗi ngày'],
+  },
+  {
+    id: 'demo-20-day',
+    name: '20 lượt/Ngày',
+    price: 269000,
+    periodLabel: 'Tháng',
+    durationDays: 30,
+    features: ['20 lượt sử dụng mỗi ngày', 'Reset số lượt sử dụng mỗi ngày'],
+  },
+  {
+    id: 'demo-quick',
+    name: 'Chỉ dùng nút xác nhận',
+    price: 169000,
+    periodLabel: 'Tháng',
+    durationDays: 30,
+    features: ['15 lượt sử dụng mỗi ngày', 'Dùng nút xác nhận nổi'],
+  },
+];
+
+const demoMessages = [
+  {id: 'm1', name: 'Nhóm Quận 1', text: 'Có tin phù hợp từ khóa canh me', time: '08:42', unread: 2, watching: true},
+  {id: 'm2', name: 'Nhóm Tân Bình', text: 'Đã lưu vào lịch sử chờ xử lý', time: '08:31', unread: 1, watching: true},
+  {id: 'm3', name: 'Nhóm Thủ Đức', text: 'Không khớp bộ lọc hiện tại', time: 'Hôm qua', unread: 0, watching: false},
+];
+
+const demoNotifications = [
+  {title: 'Canh me còn hiệu lực', body: 'Tin mới sẽ hiện số trên icon Canh me trong thời gian hiệu lực.'},
+  {title: 'Trial chưa mở lắng nghe', body: 'Tài khoản trial cần nâng cấp gói trước khi dùng tính năng realtime.'},
+  {title: 'PWA đang ở chế độ kiểm thử', body: 'Realtime cần server hoặc app native gửi dữ liệu về web.'},
+];
+
+export function MobilePwaApp() {
+  const [activeTab, setActiveTab] = useState<TabKey>('watch');
+  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_API_BASE_URL);
+  const [token, setTokenState] = useState('');
+  const [user, setUser] = useState<User | null>(null);
+  const [plans, setPlans] = useState<Plan[]>(demoPlans);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>({});
+  const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
+  const [linked, setLinked] = useState(false);
+  const [qrCode, setQrCode] = useState('');
+  const [qrStartedAt, setQrStartedAt] = useState<number | null>(null);
+  const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
+  const [linkStatus, setLinkStatus] = useState('Chưa liên kết Zalo.');
+  const [loadingText, setLoadingText] = useState('');
+  const [toast, setToast] = useState('');
+  const [keywords, setKeywords] = useState(['tin', 'đón', 'sân bay']);
+  const [keywordDraft, setKeywordDraft] = useState('');
+  const [messageSubTab, setMessageSubTab] = useState<'all' | 'watching' | 'history'>('all');
+  const [showWatchingNotificationsOnly, setShowWatchingNotificationsOnly] = useState(false);
+
+  const loggedIn = Boolean(user);
+  const displayPlans = plans.length ? plans : demoPlans;
+  const canUseApp = Boolean(user && canListenForMessages(user));
+  const activeNotificationCount = canUseApp && linked ? 3 : 0;
+
+  useEffect(() => {
+    setApiBaseUrl((localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
+    const savedToken = localStorage.getItem(TOKEN_KEY) || '';
+    setTokenState(savedToken);
+    setLinked(localStorage.getItem(LINKED_KEY) === 'true');
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    loadDashboard(token).catch((error) => {
+      setToken('');
+      notify(error.message);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+
+  useEffect(() => {
+    if (!qrExpiresAt) return;
+    const timer = window.setInterval(() => {
+      if (Date.now() >= qrExpiresAt) {
+        setQrCode('');
+        setQrStartedAt(null);
+        setQrExpiresAt(null);
+        setLinkStatus('QR đã hết hạn. Bấm liên kết để lấy mã mới.');
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [qrExpiresAt]);
+
+  const header = useMemo(() => {
+    const map: Record<TabKey, {title: string; subtitle: string}> = {
+      watch: {title: 'Canh me', subtitle: canUseApp ? 'Hãy luôn mở ứng dụng' : 'Cần nâng cấp'},
+      messages: {title: 'Tin nhắn', subtitle: linked ? 'Nhóm và lịch sử' : 'Chưa liên kết'},
+      settings: {title: 'Cài đặt', subtitle: 'Đồng bộ như app mobile'},
+      notifications: {title: 'Thông báo', subtitle: 'Bộ lọc và tin mới'},
+      account: {title: 'Tài khoản', subtitle: loggedIn ? 'Đã đăng nhập' : 'Chưa đăng nhập'},
+    };
+    return map[activeTab];
+  }, [activeTab, canUseApp, linked, loggedIn]);
+
+  function setToken(value: string) {
+    setTokenState(value);
+    if (value) localStorage.setItem(TOKEN_KEY, value);
+    else localStorage.removeItem(TOKEN_KEY);
+  }
+
+  function setLinkedState(value: boolean) {
+    setLinked(value);
+    localStorage.setItem(LINKED_KEY, value ? 'true' : 'false');
+    setLinkStatus(value ? 'Đã liên kết tài khoản Zalo.' : 'Chưa liên kết Zalo.');
+  }
+
+  function notify(message: string) {
+    setToast(message);
+    window.setTimeout(() => setToast(''), 2800);
+  }
+
+  async function apiFetch<T>(path: string, options: RequestInit = {}, authToken = token): Promise<T> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...((options.headers as Record<string, string>) || {}),
+    };
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
+    const response = await fetch(`${apiBaseUrl.replace(/\/+$/, '')}${path}`, {...options, headers});
+    const text = await response.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!response.ok) throw new Error(data?.message || data?.error || 'Không thể kết nối máy chủ.');
+    return data;
+  }
+
+  async function loadDashboard(authToken = token) {
+    setLoadingText('Đang tải dữ liệu...');
+    try {
+      const [me, livePlans, config] = await Promise.all([
+        apiFetch<User | null>('/auth/me', {}, authToken),
+        apiFetch<Plan[]>('/subscription-plans', {}, authToken),
+        apiFetch<PaymentConfig>('/payment-config', {}, authToken),
+      ]);
+      setUser(me);
+      setPlans(Array.isArray(livePlans) && livePlans.length ? livePlans : demoPlans);
+      setPaymentConfig(config || {});
+    } finally {
+      setLoadingText('');
+    }
+  }
+
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const body: Record<string, string> = {
+      phone: String(form.get('phone') || '').trim(),
+      password: String(form.get('password') || ''),
+    };
+    const confirmPassword = String(form.get('confirmPassword') || '');
+    if (authMode === 'register') {
+      body.fullName = String(form.get('fullName') || '').trim();
+      if (body.password !== confirmPassword) {
+        notify('Mật khẩu nhập lại chưa khớp.');
+        return;
+      }
+    }
+
+    setLoadingText(authMode === 'register' ? 'Đang tạo tài khoản...' : 'Đang đăng nhập...');
+    try {
+      const data = await apiFetch<{accessToken?: string; token?: string; user?: User}>(
+        authMode === 'register' ? '/auth/register' : '/auth/login',
+        {method: 'POST', body: JSON.stringify(body)},
+        '',
+      );
+      const nextToken = data.accessToken || data.token || '';
+      setToken(nextToken);
+      if (data.user) setUser(data.user);
+      await loadDashboard(nextToken);
+      setActiveTab('watch');
+      notify(authMode === 'register' ? 'Đã tạo tài khoản.' : 'Đã đăng nhập.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Không đăng nhập được.');
+    } finally {
+      setLoadingText('');
+    }
+  }
+
+  async function submitReceipt(file: File | undefined) {
+    if (!selectedPlan) return;
+    if (!file) {
+      notify('Vui lòng chọn ảnh xác nhận chuyển khoản.');
+      return;
+    }
+    setLoadingText('Đang gửi ảnh xác nhận...');
+    try {
+      const receiptImageDataUrl = await readFileAsDataUrl(file);
+      await apiFetch('/payment-receipts', {
+        method: 'POST',
+        body: JSON.stringify({
+          planId: selectedPlan._id || selectedPlan.id,
+          receiptImageDataUrl,
+          note: `Next PWA - ${user?.phone || ''}`,
+        }),
+      });
+      notify('Đã gửi ảnh xác nhận. Admin sẽ kiểm tra và nâng cấp.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Không gửi được ảnh.');
+    } finally {
+      setLoadingText('');
+    }
+  }
+
+  function saveApiBase() {
+    const cleaned = apiBaseUrl.replace(/\/+$/, '');
+    setApiBaseUrl(cleaned);
+    localStorage.setItem(API_BASE_KEY, cleaned || DEFAULT_API_BASE_URL);
+    notify('Đã lưu API URL.');
+  }
+
+  function startLinkFlow() {
+    const now = Date.now();
+    setQrStartedAt(now);
+    setQrExpiresAt(now + QR_TTL_MS);
+    setQrCode(`canh-me-demo-zalo-login-${now}`);
+    setLinkStatus('Quét QR bằng Zalo để liên kết.');
+  }
+
+  function completeLinkFlow() {
+    setLinkedState(true);
+    setQrCode('');
+    setQrStartedAt(null);
+    setQrExpiresAt(null);
+    notify('Đã mô phỏng liên kết Zalo.');
+  }
+
+  function loginDemoTrial() {
+    setUser({
+      id: 'demo-trial',
+      phone: '0900000000',
+      fullName: 'Tài khoản trial',
+      subscriptionStatus: 'trial',
+      subscriptionPlanNotificationsEnabled: false,
+    });
+    setToken('');
+    setLinkedState(false);
+    setActiveTab('watch');
+    notify('Đã bật flow trial.');
+  }
+
+  function loginDemoActive() {
+    setUser({
+      id: 'demo-active',
+      phone: '0900000000',
+      fullName: 'Tài khoản active',
+      subscriptionStatus: 'active',
+      subscriptionPlanName: 'Demo Pro',
+      subscriptionExpiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+      subscriptionPlanNotificationsEnabled: true,
+    });
+    setToken('');
+    setLinkedState(false);
+    setActiveTab('watch');
+    notify('Đã bật flow active.');
+  }
+
+  if (!loggedIn) {
+    return (
+      <AuthGate
+        authMode={authMode}
+        loadingText={loadingText}
+        toast={toast}
+        onAuthModeChange={setAuthMode}
+        onLogin={handleAuth}
+        onDemoActive={loginDemoActive}
+        onDemoTrial={loginDemoTrial}
+      />
+    );
+  }
+
+  return (
+    <div className="phone-frame">
+      <header className="app-header">
+        <div className="header-copy">
+          <p className="eyebrow">{header.subtitle}</p>
+          <h1>{header.title}</h1>
+        </div>
+        <button className="icon-button" type="button" aria-label="Làm mới" onClick={() => loadDashboard().catch((error) => notify(error.message))}>
+          <RefreshCw size={21} />
+        </button>
+      </header>
+
+      {activeTab === 'watch' && canUseApp && (
+        <section className="notice-strip">*Hãy luôn mở ứng dụng để không bỏ lỡ tin nhắn</section>
+      )}
+
+      <main>
+        {activeTab === 'watch' && (
+          <WatchScreen
+            canUseApp={canUseApp}
+            linked={linked}
+            linkStatus={linkStatus}
+            qrCode={qrCode}
+            qrExpiresAt={qrExpiresAt}
+            qrStartedAt={qrStartedAt}
+            onCompleteLink={completeLinkFlow}
+            onOpenAccount={() => setActiveTab('account')}
+            onOpenMessages={() => setActiveTab('messages')}
+            onStartLink={startLinkFlow}
+          />
+        )}
+        {activeTab === 'messages' && (
+          <MessagesScreen
+            canUseApp={canUseApp}
+            linked={linked}
+            messageSubTab={messageSubTab}
+            onMessageSubTabChange={setMessageSubTab}
+            onOpenAccount={() => setActiveTab('account')}
+            onOpenWatch={() => setActiveTab('watch')}
+          />
+        )}
+        {activeTab === 'settings' && (
+          <SettingsScreen
+            apiBaseUrl={apiBaseUrl}
+            keywords={keywords}
+            keywordDraft={keywordDraft}
+            onAddKeyword={() => {
+              const value = keywordDraft.trim();
+              if (!value) return;
+              setKeywords((current) => Array.from(new Set([...current, value])));
+              setKeywordDraft('');
+            }}
+            onApiBaseUrlChange={setApiBaseUrl}
+            onKeywordDraftChange={setKeywordDraft}
+            onRemoveKeyword={(value) => setKeywords((current) => current.filter((item) => item !== value))}
+            onSaveApiBase={saveApiBase}
+          />
+        )}
+        {activeTab === 'notifications' && (
+          <NotificationsScreen
+            showWatchingOnly={showWatchingNotificationsOnly}
+            onToggleWatchingOnly={() => setShowWatchingNotificationsOnly((value) => !value)}
+          />
+        )}
+        {activeTab === 'account' && (
+          <AccountScreen
+            displayPlans={displayPlans}
+            linked={linked}
+            paymentConfig={paymentConfig}
+            user={user!}
+            onLogout={() => {
+              setToken('');
+              setUser(null);
+              setLinkedState(false);
+              notify('Đã đăng xuất.');
+            }}
+            onSelectPlan={setSelectedPlan}
+            onUnlink={() => {
+              setLinkedState(false);
+              notify('Đã hủy liên kết Zalo.');
+            }}
+          />
+        )}
+      </main>
+
+      <nav className="bottom-nav" aria-label="Điều hướng chính">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const badge = tab.key === 'watch' ? activeNotificationCount : 0;
+          return (
+            <button
+              key={tab.key}
+              className={`tab-button ${activeTab === tab.key ? 'active' : ''}`}
+              type="button"
+              onClick={() => setActiveTab(tab.key)}>
+              <span className="nav-icon-wrap">
+                <Icon size={24} />
+                {badge > 0 && <span className="nav-badge">{badge}</span>}
+              </span>
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {selectedPlan && (
+        <PaymentModal
+          paymentConfig={paymentConfig}
+          plan={selectedPlan}
+          user={user}
+          onClose={() => setSelectedPlan(null)}
+          onSubmit={submitReceipt}
+        />
+      )}
+
+      {loadingText && (
+        <div className="loading">
+          <Loader2 className="spin-icon" size={36} />
+          <span>{loadingText}</span>
+        </div>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function AuthGate({
+  authMode,
+  loadingText,
+  toast,
+  onAuthModeChange,
+  onDemoActive,
+  onDemoTrial,
+  onLogin,
+}: {
+  authMode: AuthMode;
+  loadingText: string;
+  toast: string;
+  onAuthModeChange: (mode: AuthMode) => void;
+  onDemoActive: () => void;
+  onDemoTrial: () => void;
+  onLogin: (event: FormEvent<HTMLFormElement>) => void;
+}) {
+  const isRegister = authMode === 'register';
+  return (
+    <div className="auth-shell">
+      <section className="auth-card">
+        <h1>{isRegister ? 'Đăng ký' : 'Đăng nhập'}</h1>
+        <p className="muted">Đăng nhập tài khoản Canh me trước khi liên kết Zalo.</p>
+        <div className="segment">
+          <button className={!isRegister ? 'active' : ''} type="button" onClick={() => onAuthModeChange('login')}>
+            Đăng nhập
+          </button>
+          <button className={isRegister ? 'active' : ''} type="button" onClick={() => onAuthModeChange('register')}>
+            Đăng ký
+          </button>
+        </div>
+        <form className="form-grid" onSubmit={onLogin}>
+          {isRegister && (
+            <label className="field">
+              <span>Họ tên</span>
+              <input name="fullName" autoComplete="name" required />
+            </label>
+          )}
+          <label className="field">
+            <span>Số điện thoại</span>
+            <input name="phone" autoComplete="tel" inputMode="tel" placeholder="+84901234567" required />
+          </label>
+          <label className="field">
+            <span>Mật khẩu</span>
+            <input name="password" type="password" autoComplete="current-password" minLength={6} required />
+          </label>
+          {isRegister && (
+            <label className="field">
+              <span>Nhập lại mật khẩu</span>
+              <input name="confirmPassword" type="password" minLength={6} required />
+            </label>
+          )}
+          <button className="primary-button" type="submit">
+            {isRegister ? 'Tạo tài khoản' : 'Đăng nhập'}
+          </button>
+        </form>
+        <div className="split-row auth-demo-row">
+          <button className="secondary-button" type="button" onClick={onDemoTrial}>
+            Demo trial
+          </button>
+          <button className="secondary-button" type="button" onClick={onDemoActive}>
+            Demo active
+          </button>
+        </div>
+      </section>
+      {loadingText && (
+        <div className="loading">
+          <Loader2 className="spin-icon" size={36} />
+          <span>{loadingText}</span>
+        </div>
+      )}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+function WatchScreen({
+  canUseApp,
+  linked,
+  linkStatus,
+  qrCode,
+  qrExpiresAt,
+  qrStartedAt,
+  onCompleteLink,
+  onOpenAccount,
+  onOpenMessages,
+  onStartLink,
+}: {
+  canUseApp: boolean;
+  linked: boolean;
+  linkStatus: string;
+  qrCode: string;
+  qrExpiresAt: number | null;
+  qrStartedAt: number | null;
+  onCompleteLink: () => void;
+  onOpenAccount: () => void;
+  onOpenMessages: () => void;
+  onStartLink: () => void;
+}) {
+  if (!canUseApp) {
+    return <UpgradeRequiredCard onOpenAccount={onOpenAccount} />;
+  }
+  if (!linked) {
+    return (
+      <LinkAccountCard
+        linkStatus={linkStatus}
+        qrCode={qrCode}
+        qrExpiresAt={qrExpiresAt}
+        qrStartedAt={qrStartedAt}
+        onCompleteLink={onCompleteLink}
+        onStartLink={onStartLink}
+      />
+    );
+  }
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Đang chờ tin mới</h2>
+          <button className="text-button" type="button" onClick={onOpenMessages}>
+            Chọn nhóm
+          </button>
+        </div>
+        <p className="muted">App đang lắng nghe 2 nhóm. Khi có tin mới, card xác nhận sẽ xuất hiện rõ ở màn hình này.</p>
+      </section>
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Tin khớp gần đây</h2>
+          <Search size={20} color="var(--muted)" />
+        </div>
+        <div className="feed-list">
+          <RideCard group="Nhóm Quận 1" sender="Anh Minh" text="Có tin mới chứa từ khóa canh me, đang còn hiệu lực." />
+          <RideCard group="Nhóm Tân Bình" sender="Zalo" text="Tin phù hợp đã được lưu vào lịch sử kiểm thử." />
+        </div>
+      </section>
+    </>
+  );
+}
+
+function UpgradeRequiredCard({onOpenAccount}: {onOpenAccount: () => void}) {
+  return (
+    <section className="empty-card">
+      <h2>Cần nâng cấp để lắng nghe</h2>
+      <p>
+        Gói trial chỉ dùng để xem tài khoản và chọn gói nâng cấp. Sau khi admin kích hoạt gói,
+        app mới lắng nghe nhóm và đẩy thông báo.
+      </p>
+      <button className="primary-button" type="button" onClick={onOpenAccount}>
+        Chọn gói nâng cấp
+      </button>
+    </section>
+  );
+}
+
+function LinkAccountCard({
+  linkStatus,
+  qrCode,
+  qrExpiresAt,
+  qrStartedAt,
+  onCompleteLink,
+  onStartLink,
+}: {
+  linkStatus: string;
+  qrCode: string;
+  qrExpiresAt: number | null;
+  qrStartedAt: number | null;
+  onCompleteLink: () => void;
+  onStartLink: () => void;
+}) {
+  return (
+    <section className="link-card">
+      <h2>Liên kết tài khoản để tiếp tục</h2>
+      <p>Kết nối tài khoản để có thể phản hồi tin một cách nhanh và hiệu quả nhất.</p>
+      {qrCode ? (
+        <>
+          <div className="fake-qr">{qrCode.slice(-8)}</div>
+          <QrCountdown expiresAt={qrExpiresAt} />
+          <button className="secondary-button" type="button" disabled={!canRefreshQr(qrStartedAt, qrExpiresAt)} onClick={onStartLink}>
+            {canRefreshQr(qrStartedAt, qrExpiresAt) ? 'Tải lại QR' : 'Có thể tải lại sau'}
+          </button>
+          <button className="primary-button" type="button" onClick={onCompleteLink}>
+            Mô phỏng đã quét QR
+          </button>
+        </>
+      ) : (
+        <button className="primary-button" type="button" onClick={onStartLink}>
+          Liên kết ngay
+        </button>
+      )}
+      <span className="link-status">{linkStatus}</span>
+    </section>
+  );
+}
+
+function MessagesScreen({
+  canUseApp,
+  linked,
+  messageSubTab,
+  onMessageSubTabChange,
+  onOpenAccount,
+  onOpenWatch,
+}: {
+  canUseApp: boolean;
+  linked: boolean;
+  messageSubTab: 'all' | 'watching' | 'history';
+  onMessageSubTabChange: (value: 'all' | 'watching' | 'history') => void;
+  onOpenAccount: () => void;
+  onOpenWatch: () => void;
+}) {
+  if (!canUseApp) return <UpgradeRequiredCard onOpenAccount={onOpenAccount} />;
+  if (!linked) {
+    return (
+      <section className="empty-card">
+        <h2>Chưa liên kết Zalo</h2>
+        <p>Liên kết tài khoản trước khi tải danh sách nhóm và tin nhắn.</p>
+        <button className="primary-button" type="button" onClick={onOpenWatch}>
+          Liên kết ngay
+        </button>
+      </section>
+    );
+  }
+  const list =
+    messageSubTab === 'watching'
+      ? demoMessages.filter((item) => item.watching)
+      : demoMessages;
+  return (
+    <>
+      <section className="panel">
+        <div className="message-sub-tabs">
+          <button className={messageSubTab === 'all' ? 'active' : ''} type="button" onClick={() => onMessageSubTabChange('all')}>
+            Tất cả
+          </button>
+          <button className={messageSubTab === 'watching' ? 'active' : ''} type="button" onClick={() => onMessageSubTabChange('watching')}>
+            Đang thông báo
+          </button>
+          <button className={messageSubTab === 'history' ? 'active' : ''} type="button" onClick={() => onMessageSubTabChange('history')}>
+            Lịch sử nhận
+          </button>
+        </div>
+      </section>
+      <section className="panel">
+        {messageSubTab === 'history' ? (
+          <div className="feed-list">
+            <RideCard group="Nhóm Quận 1" sender="Anh Minh" text="Đã xác nhận tin lúc 08:42." />
+          </div>
+        ) : (
+          <div className="feed-list">
+            {list.map((message) => (
+              <article className="message-row" key={message.id}>
+                <div className="avatar">{message.name.slice(0, 1)}</div>
+                <div className="row-main">
+                  <h3>{message.name}</h3>
+                  <p>{message.text}</p>
+                </div>
+                <div>
+                  <span className="mini-label">{message.time}</span>
+                  {message.unread > 0 && <span className="badge">{message.unread}</span>}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+function NotificationsScreen({
+  showWatchingOnly,
+  onToggleWatchingOnly,
+}: {
+  showWatchingOnly: boolean;
+  onToggleWatchingOnly: () => void;
+}) {
+  return (
+    <>
+      <button className="filter-notification-button" type="button" onClick={onToggleWatchingOnly}>
+        {showWatchingOnly ? 'Đang xem tin nhóm đã đánh dấu' : 'Hiển thị toàn bộ tin nhắn đến các nhóm đã đánh dấu'}
+      </button>
+      <section className="panel">
+        <div className="feed-list">
+          {demoNotifications.map((item) => (
+            <article className="notification-row" key={item.title}>
+              <Bell size={22} color="var(--accent)" />
+              <div className="row-main">
+                <h3>{item.title}</h3>
+                <p>{item.body}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function SettingsScreen({
+  apiBaseUrl,
+  keywords,
+  keywordDraft,
+  onAddKeyword,
+  onApiBaseUrlChange,
+  onKeywordDraftChange,
+  onRemoveKeyword,
+  onSaveApiBase,
+}: {
+  apiBaseUrl: string;
+  keywords: string[];
+  keywordDraft: string;
+  onAddKeyword: () => void;
+  onApiBaseUrlChange: (value: string) => void;
+  onKeywordDraftChange: (value: string) => void;
+  onRemoveKeyword: (value: string) => void;
+  onSaveApiBase: () => void;
+}) {
+  return (
+    <>
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Kết nối</h2>
+          <CheckCircle2 size={20} color="var(--ok)" />
+        </div>
+        <div className="form-grid">
+          <label className="field">
+            <span>API URL</span>
+            <input value={apiBaseUrl} inputMode="url" onChange={(event) => onApiBaseUrlChange(event.target.value)} />
+          </label>
+          <button className="primary-button" type="button" onClick={onSaveApiBase}>
+            Lưu cấu hình
+          </button>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Lọc thông báo</h2>
+          <Info size={20} color="var(--accent)" />
+        </div>
+        <div className="form-grid">
+          <label className="field">
+            <span>Hiện khi có</span>
+            <input value={keywordDraft} placeholder="Thêm từ khóa" onChange={(event) => onKeywordDraftChange(event.target.value)} />
+          </label>
+          <button className="primary-button" type="button" onClick={onAddKeyword}>
+            Thêm từ khóa
+          </button>
+          <div className="chips">
+            {keywords.map((keyword) => (
+              <button className="chip" key={keyword} type="button" onClick={() => onRemoveKeyword(keyword)}>
+                {keyword}
+                <X size={15} />
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section className="panel">
+        <div className="settings-list">
+          <SettingRow title="Đẩy TB" value="Bật" />
+          <SettingRow title="Âm báo" value="Mặc định" />
+          <SettingRow title="Lọc trùng" value="Bật" />
+          <SettingRow title="Chạm nhận" value="Tắt" />
+          <SettingRow title="Vuốt trả lời" value="Tắt" />
+          <SettingRow title="Tự động nhận" value="Tắt" />
+        </div>
+      </section>
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Cài như app</h2>
+        </div>
+        <ol className="install-steps">
+          <li>iOS: mở bằng Safari, bấm Chia sẻ, chọn Thêm vào Màn hình chính.</li>
+          <li>Android: mở bằng Chrome, bấm menu, chọn Cài đặt ứng dụng.</li>
+          <li>Hosting thật cần HTTPS để PWA hoạt động đúng.</li>
+        </ol>
+      </section>
+    </>
+  );
+}
+
+function AccountScreen({
+  displayPlans,
+  linked,
+  paymentConfig,
+  user,
+  onLogout,
+  onSelectPlan,
+  onUnlink,
+}: {
+  displayPlans: Plan[];
+  linked: boolean;
+  paymentConfig: PaymentConfig;
+  user: User;
+  onLogout: () => void;
+  onSelectPlan: (plan: Plan) => void;
+  onUnlink: () => void;
+}) {
+  const isTrial = user.subscriptionStatus === 'trial';
+  return (
+    <>
+      <section className="panel account-card">
+        <div>
+          <p className="muted">Tài khoản</p>
+          <h2 className="account-name">{user.fullName || 'Người dùng'}</h2>
+          <p className="muted">{user.phone || '-'}</p>
+        </div>
+        <button className="secondary-button" type="button" onClick={onLogout}>
+          Đăng xuất
+        </button>
+      </section>
+      <section className="panel">
+        <div className="metric-grid">
+          <div className="metric">
+            <span>Gói</span>
+            <strong>{isTrial ? 'Trial' : user.subscriptionPlanName || user.subscriptionStatus}</strong>
+          </div>
+          <div className="metric">
+            <span>Hạn dùng</span>
+            <strong>{isTrial ? 'Không có' : formatDate(user.subscriptionExpiresAt)}</strong>
+          </div>
+          <div className="metric">
+            <span>Lắng nghe</span>
+            <strong>{user.subscriptionPlanNotificationsEnabled ? 'Đã mở' : 'Chưa mở'}</strong>
+          </div>
+        </div>
+        {isTrial && <p className="notice">Trial chưa mở lắng nghe. Hãy chọn gói để nâng cấp.</p>}
+      </section>
+      <section className="panel">
+        <div className="panel-title">
+          <h2>Bảng giá</h2>
+          <span className="badge">{displayPlans.length}</span>
+        </div>
+        <div className="plans-list">
+          {displayPlans.map((plan) => (
+            <article className="plan-card" key={plan._id || plan.id || plan.name}>
+              <header>
+                <div>
+                  <h3>{plan.name}</h3>
+                  <p className="muted">{Number(plan.durationDays || 30)} ngày sử dụng</p>
+                </div>
+                <span className="price">{formatPrice(plan.price)}/{plan.periodLabel || 'Gói'}</span>
+              </header>
+              <ul>
+                {(plan.features?.length ? plan.features : [`${Number(plan.usageLimit || 0)} lượt sử dụng`, 'Cấu hình theo gói']).map((feature) => (
+                  <li key={feature}>{feature}</li>
+                ))}
+              </ul>
+              <button className="primary-button" type="button" onClick={() => onSelectPlan(plan)}>
+                Chọn gói này
+              </button>
+            </article>
+          ))}
+        </div>
+        {!paymentConfig.qrImageUrl && <p className="notice">Nếu API chưa có QR, modal sẽ hiển thị trạng thái chờ cấu hình.</p>}
+      </section>
+      <section className="panel">
+        {linked ? (
+          <button className="warning-button" type="button" onClick={onUnlink}>
+            Hủy liên kết tài khoản Zalo
+          </button>
+        ) : (
+          <p className="muted">Chưa liên kết tài khoản Zalo.</p>
+        )}
+      </section>
+    </>
+  );
+}
+
+function PaymentModal({
+  paymentConfig,
+  plan,
+  user,
+  onClose,
+  onSubmit,
+}: {
+  paymentConfig: PaymentConfig;
+  plan: Plan;
+  user: User | null;
+  onClose: () => void;
+  onSubmit: (file: File | undefined) => void;
+}) {
+  const [file, setFile] = useState<File | undefined>();
+  const qrSource = normalizeQrSource(paymentConfig.qrImageUrl);
+  return (
+    <div className="modal-backdrop" role="dialog" aria-modal="true">
+      <div className="modal">
+        <div className="panel-title">
+          <div>
+            <p className="eyebrow">Nâng cấp</p>
+            <h2>{plan.name}</h2>
+          </div>
+          <button className="icon-button" type="button" aria-label="Đóng" onClick={onClose}>
+            <X size={22} />
+          </button>
+        </div>
+        <p className="price">{formatPrice(plan.price)} / {plan.periodLabel || 'Gói'}</p>
+        <div className="qr-box">
+          {qrSource ? <img src={qrSource} alt="QR chuyển khoản" /> : <span>Admin chưa cấu hình QR chuyển khoản</span>}
+        </div>
+        <p className="notice">Nội dung chuyển khoản: {plan.name} - {user?.phone || 'số điện thoại tài khoản'}.</p>
+        <label className="field">
+          <span>Ảnh xác nhận chuyển khoản</span>
+          <input type="file" accept="image/*" onChange={(event) => setFile(event.target.files?.[0])} />
+        </label>
+        <div className="split-row" style={{marginTop: 14}}>
+          <button className="primary-button" type="button" onClick={() => onSubmit(file)}>
+            Gửi ảnh
+          </button>
+          <button className="secondary-button" type="button" onClick={onClose}>
+            Đóng
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RideCard({group, sender, text}: {group: string; sender: string; text: string}) {
+  return (
+    <article className="ride-card">
+      <strong>{text}</strong>
+      <p>Nhóm: {group}</p>
+      <p>{sender}</p>
+      <div className="split-row">
+        <button className="primary-button" type="button">Xác nhận</button>
+        <button className="secondary-button" type="button">Bỏ qua</button>
+      </div>
+    </article>
+  );
+}
+
+function SettingRow({title, value}: {title: string; value: string}) {
+  return (
+    <div className="setting-row">
+      <strong>{title}</strong>
+      <span className="muted">{value}</span>
+    </div>
+  );
+}
+
+function QrCountdown({expiresAt}: {expiresAt: number | null}) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, []);
+  const remaining = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
+  const minutes = Math.floor(remaining / 60);
+  const seconds = remaining % 60;
+  return (
+    <div className="qr-countdown">
+      <span>QR hết hạn sau</span>
+      <strong>{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</strong>
+    </div>
+  );
+}
+
+function canRefreshQr(startedAt: number | null, expiresAt: number | null) {
+  const now = Date.now();
+  return !startedAt || (expiresAt !== null && now >= expiresAt) || now - startedAt >= 30000;
+}
+
+function isSubscriptionExpired(user: User) {
+  if (user.subscriptionStatus === 'trial') return false;
+  return (
+    user.subscriptionStatus === 'expired' ||
+    (user.subscriptionStatus === 'active' &&
+      Boolean(user.subscriptionExpiresAt) &&
+      new Date(user.subscriptionExpiresAt || '').getTime() <= Date.now())
+  );
+}
+
+function canListenForMessages(user: User) {
+  return (
+    user.subscriptionStatus === 'active' &&
+    !isSubscriptionExpired(user) &&
+    user.subscriptionPlanNotificationsEnabled !== false
+  );
+}
+
+function formatPrice(value?: number) {
+  return `${Number(value || 0).toLocaleString('vi-VN')}đ`;
+}
+
+function formatDate(value?: string) {
+  if (!value) return 'Không có';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Không có';
+  return date.toLocaleDateString('vi-VN');
+}
+
+function normalizeQrSource(value?: string) {
+  const source = String(value || '').trim();
+  if (!source) return '';
+  if (/^data:image\//i.test(source)) return source;
+  if (/^https?:\/\//i.test(source)) return source;
+  if (/^[A-Za-z0-9+/=\s]+$/.test(source) && source.length > 80) {
+    return `data:image/png;base64,${source.replace(/\s/g, '')}`;
+  }
+  return source;
+}
+
+function readFileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
+    reader.readAsDataURL(file);
+  });
+}

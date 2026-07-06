@@ -2313,6 +2313,7 @@ function PlanPurchaseSection({
   const transferContent = selectedPlan
     ? `${selectedPlan.name} - ${userPhone}`
     : '';
+  const paymentQrSource = normalizeImageSource(paymentConfig?.qrImageUrl || '');
 
   return (
     <View style={styles.planSection}>
@@ -2391,9 +2392,9 @@ function PlanPurchaseSection({
               </Pressable>
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
-              {paymentConfig?.qrImageUrl ? (
+              {paymentQrSource ? (
                 <Image
-                  source={{ uri: paymentConfig.qrImageUrl }}
+                  source={{ uri: paymentQrSource }}
                   style={styles.paymentQr}
                   resizeMode="contain"
                 />
@@ -2448,6 +2449,18 @@ function PlanPurchaseSection({
       </Modal>
     </View>
   );
+}
+
+function normalizeImageSource(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  if (/^(data:image\/|https?:\/\/|file:\/\/|content:\/\/)/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) && trimmed.length > 120) {
+    return `data:image/png;base64,${trimmed}`;
+  }
+  return '';
 }
 
 const styles = StyleSheet.create({

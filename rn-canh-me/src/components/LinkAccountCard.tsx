@@ -32,6 +32,7 @@ export function LinkAccountCard({
   onStartLogin,
   onExpired,
 }: LinkAccountCardProps) {
+  const qrImageSource = normalizeQrImageSource(qrImageUri || qrCode);
   return (
     <View style={styles.center}>
       <View style={styles.card}>
@@ -42,8 +43,8 @@ export function LinkAccountCard({
 
         {qrCode ? (
           <>
-            {qrImageUri ? (
-              <Image source={{uri: qrImageUri}} style={styles.qr} />
+            {qrImageSource ? (
+              <Image source={{uri: qrImageSource}} style={styles.qr} />
             ) : (
               <View style={styles.qr}>
                 <QRCode value={qrCode} size={188} />
@@ -70,6 +71,20 @@ export function LinkAccountCard({
       </View>
     </View>
   );
+}
+
+function normalizeQrImageSource(value: string | null) {
+  if (!value) return '';
+  const trimmed = value.trim();
+  if (
+    /^(data:image\/|https?:\/\/|file:\/\/|content:\/\/)/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) && trimmed.length > 120) {
+    return `data:image/png;base64,${trimmed}`;
+  }
+  return '';
 }
 
 function QrExpiryCountdown({

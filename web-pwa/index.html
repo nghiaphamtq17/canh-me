@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101418" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Canh Me" />
+    <title>Canh Me</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./assets/icon-180.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">PWA cho iOS</p>
+          <h1>Canh Me</h1>
+        </div>
+        <button id="settingsButton" class="icon-button" type="button" aria-label="Cấu hình API">
+          ⚙
+        </button>
+      </header>
+
+      <main>
+        <section id="authView" class="panel">
+          <div class="section-title">
+            <h2>Đăng nhập</h2>
+            <button id="toggleAuthMode" class="text-button" type="button">Tạo tài khoản</button>
+          </div>
+          <form id="authForm" class="form-grid">
+            <label id="fullNameField" class="field hidden">
+              <span>Họ tên</span>
+              <input id="fullName" autocomplete="name" placeholder="Nguyễn Văn A" />
+            </label>
+            <label class="field">
+              <span>Số điện thoại</span>
+              <input id="phone" autocomplete="tel" inputmode="tel" placeholder="+84901234567" required />
+            </label>
+            <label class="field">
+              <span>Mật khẩu</span>
+              <input id="password" autocomplete="current-password" type="password" minlength="6" required />
+            </label>
+            <button id="authSubmit" class="primary-button" type="submit">Đăng nhập</button>
+          </form>
+        </section>
+
+        <section id="accountView" class="hidden">
+          <section class="panel account-card">
+            <div>
+              <p class="muted">Tài khoản</p>
+              <h2 id="accountName">-</h2>
+              <p id="accountPhone" class="muted">-</p>
+            </div>
+            <button id="logoutButton" class="ghost-button" type="button">Đăng xuất</button>
+          </section>
+
+          <section class="panel">
+            <div class="section-title">
+              <h2>Gói hiện tại</h2>
+              <button id="refreshButton" class="text-button" type="button">Làm mới</button>
+            </div>
+            <div class="status-grid">
+              <div>
+                <span class="label">Gói</span>
+                <strong id="currentPlan">Trial</strong>
+              </div>
+              <div>
+                <span class="label">Hạn dùng</span>
+                <strong id="expiresAt">Không có</strong>
+              </div>
+              <div>
+                <span class="label">Lắng nghe</span>
+                <strong id="notificationsEnabled">Chưa mở</strong>
+              </div>
+            </div>
+            <p id="trialNotice" class="notice">
+              Tài khoản trial chưa mở lắng nghe thông báo. Hãy chọn một gói bên dưới để nâng cấp.
+            </p>
+          </section>
+
+          <section class="panel">
+            <div class="section-title">
+              <h2>Bảng giá</h2>
+              <span id="plansCount" class="pill">0 gói</span>
+            </div>
+            <div id="plansList" class="plans-list"></div>
+          </section>
+
+          <section class="panel install-card">
+            <h2>Thêm vào iPhone</h2>
+            <ol>
+              <li>Mở web này bằng Safari.</li>
+              <li>Bấm nút Chia sẻ.</li>
+              <li>Chọn “Thêm vào Màn hình chính”.</li>
+            </ol>
+          </section>
+        </section>
+      </main>
+
+      <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal">
+          <div class="section-title">
+            <h2>Cấu hình API</h2>
+            <button class="icon-button close-modal" type="button" aria-label="Đóng">×</button>
+          </div>
+          <label class="field">
+            <span>API base URL</span>
+            <input id="apiBaseInput" inputmode="url" />
+          </label>
+          <button id="saveApiBase" class="primary-button" type="button">Lưu</button>
+        </div>
+      </div>
+
+      <div id="paymentModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+        <div class="modal payment-modal">
+          <div class="section-title">
+            <div>
+              <p class="eyebrow">Nâng cấp</p>
+              <h2 id="paymentPlanName">-</h2>
+            </div>
+            <button class="icon-button close-modal" type="button" aria-label="Đóng">×</button>
+          </div>
+          <p id="paymentPlanPrice" class="price-line">-</p>
+          <div id="qrBox" class="qr-box">
+            <span>Chưa có QR chuyển khoản</span>
+          </div>
+          <p id="paymentInstruction" class="notice">
+            Khi chuyển khoản, vui lòng ghi nội dung gồm tên gói và số điện thoại tài khoản.
+          </p>
+          <label class="field">
+            <span>Ảnh xác nhận chuyển khoản</span>
+            <input id="receiptImage" type="file" accept="image/*" />
+          </label>
+          <button id="submitReceipt" class="primary-button" type="button">Gửi ảnh xác nhận</button>
+          <button id="contactButton" class="ghost-button hidden" type="button">Liên hệ hỗ trợ nâng cấp nhanh</button>
+        </div>
+      </div>
+
+      <div id="loadingOverlay" class="loading hidden" aria-live="polite">
+        <div class="spinner"></div>
+        <span id="loadingText">Đang tải...</span>
+      </div>
+
+      <div id="toast" class="toast hidden"></div>
+    </div>
+
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>

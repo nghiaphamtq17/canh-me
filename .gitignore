@@ -56,4 +56,10 @@ app.*.map.json
 /backend/.env
 /backend/.mongo-log/
 
+# Next.js PWA local artifacts
+/web-next/node_modules/
+/web-next/.next/
+/web-next/out/
+/web-next/.env*.local
+
 /builds

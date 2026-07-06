@@ -1,0 +1,25 @@
+{
+  "name": "Canh Me",
+  "short_name": "Canh Me",
+  "description": "PWA tài khoản và nâng cấp gói Canh Me cho iOS.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c0f12",
+  "theme_color": "#101418",
+  "icons": [
+    {
+      "src": "./assets/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
