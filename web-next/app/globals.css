@@ -462,35 +462,25 @@ h3 {
   font-weight: 800;
 }
 
-.fake-qr {
+.zalo-qr-box {
   display: grid;
   place-items: center;
   width: 204px;
   height: 204px;
   margin: 0 auto;
-  border: 10px solid #111;
+  padding: 8px;
+  border: 1px solid #d7dbe2;
   border-radius: 8px;
-  color: #111;
-  background:
-    linear-gradient(90deg, transparent 44%, #111 44% 56%, transparent 56%),
-    linear-gradient(transparent 44%, #111 44% 56%, transparent 56%),
-    repeating-linear-gradient(45deg, #fff 0 12px, #111 12px 20px);
+  color: #6b7280;
+  background: #ffffff;
   font-weight: 900;
 }
 
-.qr-countdown {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  color: #4b5563;
-  background: #ffffff;
-}
-
-.qr-countdown strong {
-  color: #e91b54;
+.zalo-qr-box img {
+  display: block;
+  width: 188px;
+  height: 188px;
+  object-fit: contain;
 }
 
 .plan-card {

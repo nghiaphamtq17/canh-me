@@ -16,5 +16,10 @@ Mở `http://localhost:5175`.
 
 - Có chế độ xem giao diện thử khi chưa đăng nhập.
 - Khi đăng nhập, app gọi backend qua `NEXT_PUBLIC_API_BASE_URL` trong UI cấu hình, mặc định là `https://canh-me.vercel.app`.
-- PWA không chạy trực tiếp `zca-js` trên iOS/Android browser. Realtime cần server hoặc native app gửi dữ liệu về web.
+- QR liên kết Zalo được tạo bằng `zca-js` thật trong Next.js server route:
+  - `POST /api/zalo/start`
+  - `GET /api/zalo/status`
+  - `POST /api/zalo/unlink`
+- PWA không chạy trực tiếp `zca-js` trong browser. Phần `zca-js` chạy ở runtime Node.js của Next server.
+- Realtime tin nhắn vẫn cần nối tiếp từ session server/native về web.
 - Deploy lên HTTPS để kiểm thử cài app trên màn hình chính.

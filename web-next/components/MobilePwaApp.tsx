@@ -18,8 +18,7 @@ import {FormEvent, useEffect, useMemo, useState} from 'react';
 const DEFAULT_API_BASE_URL = 'https://canh-me.vercel.app';
 const TOKEN_KEY = 'canh-me-next-token';
 const API_BASE_KEY = 'canh-me-next-api-base';
-const LINKED_KEY = 'canh-me-next-linked-demo';
-const QR_TTL_MS = 120000;
+const LINKED_KEY = 'canh-me-next-linked';
 
 type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
 type AuthMode = 'login' | 'register';
@@ -49,6 +48,18 @@ type Plan = {
 type PaymentConfig = {
   qrImageUrl?: string;
   contactZaloUrl?: string;
+};
+
+type ZaloLinkState = {
+  avatar?: string;
+  displayName?: string;
+  error?: string;
+  linked?: boolean;
+  qrCode?: string;
+  qrImage?: string;
+  sessionId?: string;
+  startedAt?: number;
+  status?: string;
 };
 
 const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
@@ -109,8 +120,8 @@ export function MobilePwaApp() {
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
   const [linked, setLinked] = useState(false);
   const [qrCode, setQrCode] = useState('');
-  const [qrStartedAt, setQrStartedAt] = useState<number | null>(null);
-  const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
+  const [qrImage, setQrImage] = useState('');
+  const [zaloStatus, setZaloStatus] = useState('idle');
   const [linkStatus, setLinkStatus] = useState('Chưa liên kết Zalo.');
   const [loadingText, setLoadingText] = useState('');
   const [toast, setToast] = useState('');
@@ -144,17 +155,14 @@ export function MobilePwaApp() {
   }, [token]);
 
   useEffect(() => {
-    if (!qrExpiresAt) return;
+    if (!canUseApp || linked) return;
+    if (!['creating_qr', 'qr_generated', 'scanned'].includes(zaloStatus)) return;
     const timer = window.setInterval(() => {
-      if (Date.now() >= qrExpiresAt) {
-        setQrCode('');
-        setQrStartedAt(null);
-        setQrExpiresAt(null);
-        setLinkStatus('QR đã hết hạn. Bấm liên kết để lấy mã mới.');
-      }
-    }, 500);
+      pollZaloStatus().catch((error) => notify(error.message));
+    }, 1800);
     return () => window.clearInterval(timer);
-  }, [qrExpiresAt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUseApp, linked, zaloStatus, token]);
 
   const header = useMemo(() => {
     const map: Record<TabKey, {title: string; subtitle: string}> = {
@@ -177,6 +185,44 @@ export function MobilePwaApp() {
     setLinked(value);
     localStorage.setItem(LINKED_KEY, value ? 'true' : 'false');
     setLinkStatus(value ? 'Đã liên kết tài khoản Zalo.' : 'Chưa liên kết Zalo.');
+  }
+
+  function applyZaloLinkState(data: ZaloLinkState) {
+    const status = data.status || 'idle';
+    setZaloStatus(status);
+    setQrCode(data.qrCode || '');
+    setQrImage(data.qrImage || '');
+    if (data.linked || status === 'logged_in') {
+      setLinkedState(true);
+      setLinkStatus('Đã liên kết tài khoản Zalo.');
+      return;
+    }
+    setLinkedState(false);
+    if (status === 'creating_qr') setLinkStatus('Đang tạo mã QR Zalo...');
+    else if (status === 'qr_generated') setLinkStatus('Quét QR bằng Zalo để liên kết.');
+    else if (status === 'scanned') {
+      setLinkStatus(
+        data.displayName
+          ? `Đã quét QR bởi ${data.displayName}. Hãy xác nhận trên Zalo.`
+          : 'Đã quét QR. Hãy xác nhận đăng nhập trên Zalo.',
+      );
+    } else if (status === 'expired') setLinkStatus('QR đã hết hạn. Bấm liên kết để lấy mã mới.');
+    else if (status === 'declined') setLinkStatus('Bạn đã từ chối đăng nhập trên Zalo.');
+    else if (status === 'error') setLinkStatus(data.error || 'Không tạo được QR Zalo.');
+    else setLinkStatus('Chưa liên kết Zalo.');
+  }
+
+  async function zaloFetch(path: string, options: RequestInit = {}) {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...((options.headers as Record<string, string>) || {}),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const response = await fetch(path, {...options, headers});
+    const text = await response.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!response.ok) throw new Error(data?.message || data?.error || 'Không gọi được Zalo API.');
+    return data as ZaloLinkState;
   }
 
   function notify(message: string) {
@@ -282,49 +328,19 @@ export function MobilePwaApp() {
   }
 
   function startLinkFlow() {
-    const now = Date.now();
-    setQrStartedAt(now);
-    setQrExpiresAt(now + QR_TTL_MS);
-    setQrCode(`canh-me-demo-zalo-login-${now}`);
-    setLinkStatus('Quét QR bằng Zalo để liên kết.');
+    setLoadingText('Đang tạo QR Zalo...');
+    zaloFetch('/api/zalo/start', {method: 'POST'})
+      .then((data) => {
+        applyZaloLinkState(data);
+        notify('Đã gửi yêu cầu tạo QR Zalo.');
+      })
+      .catch((error) => notify(error instanceof Error ? error.message : 'Không lấy được QR.'))
+      .finally(() => setLoadingText(''));
   }
 
-  function completeLinkFlow() {
-    setLinkedState(true);
-    setQrCode('');
-    setQrStartedAt(null);
-    setQrExpiresAt(null);
-    notify('Đã mô phỏng liên kết Zalo.');
-  }
-
-  function loginDemoTrial() {
-    setUser({
-      id: 'demo-trial',
-      phone: '0900000000',
-      fullName: 'Tài khoản trial',
-      subscriptionStatus: 'trial',
-      subscriptionPlanNotificationsEnabled: false,
-    });
-    setToken('');
-    setLinkedState(false);
-    setActiveTab('watch');
-    notify('Đã bật flow trial.');
-  }
-
-  function loginDemoActive() {
-    setUser({
-      id: 'demo-active',
-      phone: '0900000000',
-      fullName: 'Tài khoản active',
-      subscriptionStatus: 'active',
-      subscriptionPlanName: 'Demo Pro',
-      subscriptionExpiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
-      subscriptionPlanNotificationsEnabled: true,
-    });
-    setToken('');
-    setLinkedState(false);
-    setActiveTab('watch');
-    notify('Đã bật flow active.');
+  async function pollZaloStatus() {
+    const data = await zaloFetch('/api/zalo/status');
+    applyZaloLinkState(data);
   }
 
   if (!loggedIn) {
@@ -335,8 +351,6 @@ export function MobilePwaApp() {
         toast={toast}
         onAuthModeChange={setAuthMode}
         onLogin={handleAuth}
-        onDemoActive={loginDemoActive}
-        onDemoTrial={loginDemoTrial}
       />
     );
   }
@@ -364,9 +378,8 @@ export function MobilePwaApp() {
             linked={linked}
             linkStatus={linkStatus}
             qrCode={qrCode}
-            qrExpiresAt={qrExpiresAt}
-            qrStartedAt={qrStartedAt}
-            onCompleteLink={completeLinkFlow}
+            qrImage={qrImage}
+            zaloStatus={zaloStatus}
             onOpenAccount={() => setActiveTab('account')}
             onOpenMessages={() => setActiveTab('messages')}
             onStartLink={startLinkFlow}
@@ -419,8 +432,12 @@ export function MobilePwaApp() {
             }}
             onSelectPlan={setSelectedPlan}
             onUnlink={() => {
-              setLinkedState(false);
-              notify('Đã hủy liên kết Zalo.');
+              zaloFetch('/api/zalo/unlink', {method: 'POST'})
+                .then((data) => {
+                  applyZaloLinkState(data);
+                  notify('Đã hủy liên kết Zalo.');
+                })
+                .catch((error) => notify(error instanceof Error ? error.message : 'Không hủy được liên kết.'));
             }}
           />
         )}
@@ -473,16 +490,12 @@ function AuthGate({
   loadingText,
   toast,
   onAuthModeChange,
-  onDemoActive,
-  onDemoTrial,
   onLogin,
 }: {
   authMode: AuthMode;
   loadingText: string;
   toast: string;
   onAuthModeChange: (mode: AuthMode) => void;
-  onDemoActive: () => void;
-  onDemoTrial: () => void;
   onLogin: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const isRegister = authMode === 'register';
@@ -524,14 +537,6 @@ function AuthGate({
             {isRegister ? 'Tạo tài khoản' : 'Đăng nhập'}
           </button>
         </form>
-        <div className="split-row auth-demo-row">
-          <button className="secondary-button" type="button" onClick={onDemoTrial}>
-            Demo trial
-          </button>
-          <button className="secondary-button" type="button" onClick={onDemoActive}>
-            Demo active
-          </button>
-        </div>
       </section>
       {loadingText && (
         <div className="loading">
@@ -549,9 +554,8 @@ function WatchScreen({
   linked,
   linkStatus,
   qrCode,
-  qrExpiresAt,
-  qrStartedAt,
-  onCompleteLink,
+  qrImage,
+  zaloStatus,
   onOpenAccount,
   onOpenMessages,
   onStartLink,
@@ -560,9 +564,8 @@ function WatchScreen({
   linked: boolean;
   linkStatus: string;
   qrCode: string;
-  qrExpiresAt: number | null;
-  qrStartedAt: number | null;
-  onCompleteLink: () => void;
+  qrImage: string;
+  zaloStatus: string;
   onOpenAccount: () => void;
   onOpenMessages: () => void;
   onStartLink: () => void;
@@ -575,9 +578,8 @@ function WatchScreen({
       <LinkAccountCard
         linkStatus={linkStatus}
         qrCode={qrCode}
-        qrExpiresAt={qrExpiresAt}
-        qrStartedAt={qrStartedAt}
-        onCompleteLink={onCompleteLink}
+        qrImage={qrImage}
+        zaloStatus={zaloStatus}
         onStartLink={onStartLink}
       />
     );
@@ -625,36 +627,34 @@ function UpgradeRequiredCard({onOpenAccount}: {onOpenAccount: () => void}) {
 function LinkAccountCard({
   linkStatus,
   qrCode,
-  qrExpiresAt,
-  qrStartedAt,
-  onCompleteLink,
+  qrImage,
+  zaloStatus,
   onStartLink,
 }: {
   linkStatus: string;
   qrCode: string;
-  qrExpiresAt: number | null;
-  qrStartedAt: number | null;
-  onCompleteLink: () => void;
+  qrImage: string;
+  zaloStatus: string;
   onStartLink: () => void;
 }) {
+  const hasQr = Boolean(qrImage || qrCode);
+  const busy = zaloStatus === 'creating_qr' || zaloStatus === 'scanned';
   return (
     <section className="link-card">
       <h2>Liên kết tài khoản để tiếp tục</h2>
       <p>Kết nối tài khoản để có thể phản hồi tin một cách nhanh và hiệu quả nhất.</p>
-      {qrCode ? (
+      {hasQr ? (
         <>
-          <div className="fake-qr">{qrCode.slice(-8)}</div>
-          <QrCountdown expiresAt={qrExpiresAt} />
-          <button className="secondary-button" type="button" disabled={!canRefreshQr(qrStartedAt, qrExpiresAt)} onClick={onStartLink}>
-            {canRefreshQr(qrStartedAt, qrExpiresAt) ? 'Tải lại QR' : 'Có thể tải lại sau'}
-          </button>
-          <button className="primary-button" type="button" onClick={onCompleteLink}>
-            Mô phỏng đã quét QR
+          <div className="zalo-qr-box">
+            {qrImage ? <img src={qrImage} alt="QR đăng nhập Zalo" /> : <span>Đang chờ ảnh QR...</span>}
+          </div>
+          <button className="secondary-button" type="button" disabled={busy} onClick={onStartLink}>
+            {busy ? 'Đang xử lý...' : 'Tải lại QR'}
           </button>
         </>
       ) : (
-        <button className="primary-button" type="button" onClick={onStartLink}>
-          Liên kết ngay
+        <button className="primary-button" type="button" disabled={busy} onClick={onStartLink}>
+          {busy ? 'Đang tạo QR...' : 'Liên kết ngay'}
         </button>
       )}
       <span className="link-status">{linkStatus}</span>
@@ -1005,28 +1005,6 @@ function SettingRow({title, value}: {title: string; value: string}) {
       <span className="muted">{value}</span>
     </div>
   );
-}
-
-function QrCountdown({expiresAt}: {expiresAt: number | null}) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
-    return () => window.clearInterval(timer);
-  }, []);
-  const remaining = expiresAt ? Math.max(0, Math.ceil((expiresAt - now) / 1000)) : 0;
-  const minutes = Math.floor(remaining / 60);
-  const seconds = remaining % 60;
-  return (
-    <div className="qr-countdown">
-      <span>QR hết hạn sau</span>
-      <strong>{String(minutes).padStart(2, '0')}:{String(seconds).padStart(2, '0')}</strong>
-    </div>
-  );
-}
-
-function canRefreshQr(startedAt: number | null, expiresAt: number | null) {
-  const now = Date.now();
-  return !startedAt || (expiresAt !== null && now >= expiresAt) || now - startedAt >= 30000;
 }
 
 function isSubscriptionExpired(user: User) {
