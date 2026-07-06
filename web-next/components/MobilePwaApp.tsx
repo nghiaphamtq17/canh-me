@@ -578,28 +578,36 @@ export function MobilePwaApp() {
 
   async function markMessageHandled(message: ZaloMessage, action: 'take' | 'skip') {
     clearAutoSkipTimer(message.id);
+    setHandledMessageIds((current) => new Set(current).add(message.id));
     if (action === 'take') {
       setPendingReplyIds((current) => new Set(current).add(message.id));
+      notify('Đang xác nhận...');
       try {
-        await consumeUsage(message.id);
-        await saveRideHistory(message);
-        await zaloFetch('/api/zalo/reply', {
-          method: 'POST',
-          body: JSON.stringify({
-            conversationId: message.conversationId,
-            quoteData: message.quoteData,
-            text: settings.replyTemplate,
+        await Promise.all([
+          consumeUsage(message.id),
+          saveRideHistory(message),
+          zaloFetch('/api/zalo/reply', {
+            method: 'POST',
+            body: JSON.stringify({
+              conversationId: message.conversationId,
+              quoteData: message.quoteData,
+              text: settings.replyTemplate,
+            }),
           }),
-        });
+        ]);
         setPendingReplyIds((current) => {
           const next = new Set(current);
           next.delete(message.id);
           return next;
         });
-        setHandledMessageIds((current) => new Set(current).add(message.id));
         notify(`Đã xác nhận: ${settings.replyTemplate || 'Em xác nhận ạ'}`);
       } catch (error) {
         setPendingReplyIds((current) => {
+          const next = new Set(current);
+          next.delete(message.id);
+          return next;
+        });
+        setHandledMessageIds((current) => {
           const next = new Set(current);
           next.delete(message.id);
           return next;
@@ -609,7 +617,6 @@ export function MobilePwaApp() {
       }
       return;
     }
-    setHandledMessageIds((current) => new Set(current).add(message.id));
     notify('Đã bỏ qua tin này.');
   }
 

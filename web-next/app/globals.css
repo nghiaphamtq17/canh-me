@@ -49,6 +49,11 @@ button {
   max-width: 520px;
   margin: 0 auto;
   padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 94px);
+  overflow-x: hidden;
+}
+
+main {
+  min-width: 0;
 }
 
 .auth-shell {
@@ -162,6 +167,9 @@ h3 {
 }
 
 .panel {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: 16px;
   margin-bottom: 12px;
 }
@@ -287,6 +295,7 @@ h3 {
 .plans-list {
   display: grid;
   gap: 10px;
+  min-width: 0;
 }
 
 .ride-card {
@@ -398,6 +407,8 @@ h3 {
 
 .message-row,
 .notification-row {
+  width: 100%;
+  min-width: 0;
   padding: 13px;
 }
 
@@ -405,6 +416,7 @@ h3 {
   min-height: 74px;
   border-radius: 22px;
   background: #1d1d1f;
+  overflow: hidden;
 }
 
 .avatar {
@@ -422,9 +434,12 @@ h3 {
 .row-main {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
 }
 
 .row-main p {
+  display: block;
+  max-width: 100%;
   overflow: hidden;
   color: var(--muted);
   text-overflow: ellipsis;
@@ -432,6 +447,8 @@ h3 {
 }
 
 .row-main h3 {
+  display: block;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -451,6 +468,8 @@ h3 {
 }
 
 .toggle-pill {
+  flex: 0 0 auto;
+  max-width: 86px;
   min-height: 36px;
   padding: 0 12px;
   border: 1px solid var(--line);
