@@ -1,6 +1,7 @@
 import {createParamDecorator, ExecutionContext} from '@nestjs/common';
 
 export type AuthUser = {
+  loginIp?: string;
   sub: string;
   phone: string;
 };

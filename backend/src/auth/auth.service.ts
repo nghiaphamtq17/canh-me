@@ -18,7 +18,7 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
-  async register(dto: RegisterDto) {
+  async register(dto: RegisterDto, loginIp = 'unknown') {
     const passwordHash = await bcrypt.hash(dto.password, 12);
     const trialExpiresAt = new Date();
     trialExpiresAt.setDate(trialExpiresAt.getDate() + 7);
@@ -42,15 +42,17 @@ export class AuthService {
         },
       }),
     ]);
-    return this.buildAuthResponse(user);
+    const loggedUser = await this.usersService.updateLoginIp(user._id, loginIp);
+    return this.buildAuthResponse(loggedUser || user, loginIp);
   }
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, loginIp = 'unknown') {
     const user = await this.usersService.findByPhone(dto.phone);
     if (!user) throw new UnauthorizedException('Sai số điện thoại hoặc mật khẩu.');
     const ok = await bcrypt.compare(dto.password, user.passwordHash);
     if (!ok) throw new UnauthorizedException('Sai số điện thoại hoặc mật khẩu.');
-    return this.buildAuthResponse(user);
+    const loggedUser = await this.usersService.updateLoginIp(user._id, loginIp);
+    return this.buildAuthResponse(loggedUser || user, loginIp);
   }
 
   async renew(userId: string) {
@@ -74,7 +76,7 @@ export class AuthService {
         subscriptionExpiresAt: user.subscriptionExpiresAt,
       },
     });
-    return this.buildAuthResponse(user);
+    return this.buildAuthResponse(user, user.activeLoginIp || 'unknown');
   }
 
   private buildAuthResponse(user: {
@@ -90,10 +92,11 @@ export class AuthService {
     subscriptionPlanMode?: string;
     subscriptionUsageLimit?: number;
     subscriptionResetPeriod?: string;
-  }) {
+    activeLoginIp?: string;
+  }, loginIp = user.activeLoginIp || 'unknown') {
     const userId = user.id || String(user._id);
     const isTrial = user.subscriptionStatus === 'trial';
-    const token = this.jwtService.sign({sub: userId, phone: user.phone});
+    const token = this.jwtService.sign({sub: userId, phone: user.phone, loginIp});
     return {
       accessToken: token,
       tokenType: 'Bearer',

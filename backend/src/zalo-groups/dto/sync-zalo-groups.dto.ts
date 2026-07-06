@@ -29,6 +29,18 @@ export class SyncZaloGroupItemDto {
 }
 
 export class SyncZaloGroupsDto {
+  @IsOptional()
+  @IsString()
+  zaloAccountId?: string;
+
+  @IsOptional()
+  @IsString()
+  zaloAccountName?: string;
+
+  @IsOptional()
+  @IsString()
+  zaloAccountAvatar?: string;
+
   @IsArray()
   @ValidateNested({each: true})
   @Type(() => SyncZaloGroupItemDto)

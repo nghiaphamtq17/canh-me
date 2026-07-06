@@ -12,12 +12,14 @@ export class ZaloGroupsService {
     private readonly zaloGroupModel: Model<ZaloGroup>,
   ) {}
 
-  listVerified(userId: string) {
+  listVerified(userId: string, zaloAccountId?: string) {
+    const filter: Record<string, unknown> = {
+      userId: new Types.ObjectId(userId),
+      existsInLatestSync: true,
+    };
+    if (zaloAccountId) filter.zaloAccountId = zaloAccountId;
     return this.zaloGroupModel
-      .find({
-        userId: new Types.ObjectId(userId),
-        existsInLatestSync: true,
-      })
+      .find(filter)
       .sort({title: 1})
       .lean()
       .exec();
@@ -27,17 +29,20 @@ export class ZaloGroupsService {
     const ownerId = new Types.ObjectId(userId);
     const now = new Date();
     const incomingIds = dto.groups.map(item => item.id);
+    const zaloAccountId = dto.zaloAccountId || 'default';
 
     await this.zaloGroupModel.updateMany(
-      {userId: ownerId},
+      {userId: ownerId, zaloAccountId},
       {$set: {existsInLatestSync: false}},
     );
 
     for (const group of dto.groups) {
       await this.zaloGroupModel.updateOne(
-        {userId: ownerId, zaloGroupId: group.id},
+        {userId: ownerId, zaloAccountId, zaloGroupId: group.id},
         {
           $set: {
+            zaloAccountName: dto.zaloAccountName || '',
+            zaloAccountAvatar: dto.zaloAccountAvatar || '',
             title: group.title,
             avatarUrl: group.avatarUrl || '',
             memberCount: group.memberCount || 0,
@@ -46,6 +51,7 @@ export class ZaloGroupsService {
           },
           $setOnInsert: {
             userId: ownerId,
+            zaloAccountId,
             zaloGroupId: group.id,
             isWatching: group.isWatching || false,
           },
@@ -56,15 +62,29 @@ export class ZaloGroupsService {
 
     return {
       syncedCount: incomingIds.length,
-      groups: await this.listVerified(userId),
+      groups: await this.listVerified(userId, zaloAccountId),
     };
   }
 
-  update(userId: string, zaloGroupId: string, dto: UpdateZaloGroupDto) {
+  async clearLinkedGroups(userId: string, zaloAccountId?: string) {
+    if (!zaloAccountId) {
+      return {deletedCount: 0};
+    }
+    const result = await this.zaloGroupModel
+      .deleteMany({
+        userId: new Types.ObjectId(userId),
+        zaloAccountId,
+      })
+      .exec();
+    return {deletedCount: result.deletedCount || 0};
+  }
+
+  update(userId: string, zaloGroupId: string, dto: UpdateZaloGroupDto, zaloAccountId = 'default') {
     return this.zaloGroupModel
       .findOneAndUpdate(
         {
           userId: new Types.ObjectId(userId),
+          zaloAccountId,
           zaloGroupId,
           existsInLatestSync: true,
         },

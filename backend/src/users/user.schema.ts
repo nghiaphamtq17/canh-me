@@ -37,6 +37,12 @@ export class User {
 
   @Prop({default: 'none', enum: ['day', 'week', 'month', 'same_day', 'none']})
   subscriptionResetPeriod!: string;
+
+  @Prop({default: '', trim: true})
+  activeLoginIp!: string;
+
+  @Prop()
+  lastLoginAt?: Date;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

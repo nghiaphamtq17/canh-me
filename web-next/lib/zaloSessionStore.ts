@@ -28,6 +28,7 @@ type ZaloSession = {
   scannedUser?: {
     avatar?: string;
     displayName?: string;
+    id?: string;
   };
   sessionId: string;
   startedAt: number;
@@ -101,6 +102,9 @@ function publicSession(session: ZaloSession | undefined) {
     startedAt: session.startedAt,
     status: session.status,
     timings: session.timings,
+    zaloAccountId: session.scannedUser?.id || session.scannedUser?.displayName || 'default',
+    zaloAccountName: session.scannedUser?.displayName || '',
+    zaloAccountAvatar: session.scannedUser?.avatar || '',
   };
 }
 
@@ -203,9 +207,17 @@ async function runLoginQr(session: ZaloSession, key: string) {
         if (event.type === LoginQRCallbackEventType.QRCodeScanned) {
           current.status = 'scanned';
           current.timings.scanned = Date.now();
+          const scannedData = event.data as Record<string, unknown>;
           current.scannedUser = {
             avatar: event.data?.avatar || '',
             displayName: event.data?.display_name || '',
+            id: String(
+              scannedData.uid ||
+                scannedData.id ||
+                scannedData.user_id ||
+                scannedData.phone ||
+                '',
+            ),
           };
           emitSessionStatus(key, current);
           emitZaloEvent(key, 'qr:scanned', publicSession(current));

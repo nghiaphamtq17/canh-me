@@ -8,6 +8,15 @@ export class ZaloGroup {
   @Prop({required: true, type: Types.ObjectId, ref: 'User', index: true})
   userId!: Types.ObjectId;
 
+  @Prop({default: 'default', index: true, trim: true})
+  zaloAccountId!: string;
+
+  @Prop({default: '', trim: true})
+  zaloAccountName!: string;
+
+  @Prop({default: ''})
+  zaloAccountAvatar!: string;
+
   @Prop({required: true, index: true})
   zaloGroupId!: string;
 
@@ -31,4 +40,7 @@ export class ZaloGroup {
 }
 
 export const ZaloGroupSchema = SchemaFactory.createForClass(ZaloGroup);
-ZaloGroupSchema.index({userId: 1, zaloGroupId: 1}, {unique: true});
+ZaloGroupSchema.index(
+  {userId: 1, zaloAccountId: 1, zaloGroupId: 1},
+  {unique: true},
+);

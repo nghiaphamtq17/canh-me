@@ -21,12 +21,13 @@ const DEFAULT_API_BASE_URL = 'https://canh-me.vercel.app';
 const TOKEN_KEY = 'canh-me-next-token';
 const API_BASE_KEY = 'canh-me-next-api-base';
 const LINKED_KEY = 'canh-me-next-linked';
+const ACTIVE_ZALO_ACCOUNT_KEY = 'canh-me-next-active-zalo-account';
 const INSTALL_HINT_DISMISSED_KEY = 'canh-me-next-shortcut-icon-dismissed';
 
 type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
 type AuthMode = 'login' | 'register';
 type InstallPlatform = 'android' | 'ios' | 'other';
-type SettingsPage = 'home' | 'notifications' | 'filters' | 'quickActions' | 'autoReply' | 'connection';
+type SettingsPage = 'home' | 'notifications' | 'filters' | 'quickActions' | 'autoReply';
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -112,6 +113,21 @@ type ZaloLinkState = {
   sessionId?: string;
   startedAt?: number;
   status?: string;
+  zaloAccountAvatar?: string;
+  zaloAccountId?: string;
+  zaloAccountName?: string;
+};
+
+type ZaloAccount = {
+  avatar: string;
+  id: string;
+  name: string;
+};
+
+const defaultZaloAccount: ZaloAccount = {
+  avatar: '',
+  id: 'default',
+  name: '',
 };
 
 const defaultSettings: UserSettings = {
@@ -157,6 +173,7 @@ export function MobilePwaApp() {
   const [qrCode, setQrCode] = useState('');
   const [qrImage, setQrImage] = useState('');
   const [zaloStatus, setZaloStatus] = useState('idle');
+  const [zaloAccount, setZaloAccount] = useState<ZaloAccount>(defaultZaloAccount);
   const [linkStatus, setLinkStatus] = useState('Chưa liên kết Zalo.');
   const [loadingText, setLoadingText] = useState('');
   const [toast, setToast] = useState('');
@@ -177,6 +194,7 @@ export function MobilePwaApp() {
   const [installHelpOpen, setInstallHelpOpen] = useState(false);
   const autoSkipTimersRef = useRef<Record<string, number>>({});
   const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
+  const zaloAccountRef = useRef<ZaloAccount>(defaultZaloAccount);
 
   const loggedIn = Boolean(user);
   const displayPlans = plans;
@@ -211,6 +229,8 @@ export function MobilePwaApp() {
     const savedToken = localStorage.getItem(TOKEN_KEY) || '';
     setTokenState(savedToken);
     setLinked(false);
+    const savedZaloAccount = readSavedZaloAccount();
+    setZaloAccountState(savedZaloAccount);
     setInstallDismissed(localStorage.getItem(INSTALL_HINT_DISMISSED_KEY) === 'true');
     setInstallPlatform(detectInstallPlatform());
     setInstallStandalone(isStandaloneMode());
@@ -257,7 +277,13 @@ export function MobilePwaApp() {
     events.addEventListener('zalo:logged_in', applyStatusEvent);
     events.addEventListener('groups:list', (event) => {
       const data = readPayload<{groups?: ZaloGroup[]}>(event as MessageEvent<string>);
-      setGroups(Array.isArray(data.groups) ? data.groups : []);
+      const nextGroups = Array.isArray(data.groups) ? data.groups : [];
+      setGroups(nextGroups);
+      syncZaloGroupsToBackend(nextGroups, zaloAccountRef.current)
+        .then((syncedGroups) => {
+          if (syncedGroups.length) setGroups(mergeWatchingState(nextGroups, syncedGroups));
+        })
+        .catch(() => undefined);
     });
     events.addEventListener('messages:list', (event) => {
       const data = readPayload<{messages?: ZaloMessage[]}>(event as MessageEvent<string>);
@@ -324,15 +350,69 @@ export function MobilePwaApp() {
     setLinkStatus(value ? 'Đã liên kết tài khoản Zalo.' : 'Chưa liên kết Zalo.');
   }
 
+  function readSavedZaloAccount() {
+    try {
+      const raw = localStorage.getItem(ACTIVE_ZALO_ACCOUNT_KEY);
+      const saved = raw ? (JSON.parse(raw) as Partial<ZaloAccount>) : null;
+      if (!saved?.id) return defaultZaloAccount;
+      return {
+        avatar: saved.avatar || '',
+        id: saved.id,
+        name: saved.name || '',
+      };
+    } catch {
+      return defaultZaloAccount;
+    }
+  }
+
+  function setZaloAccountState(account: ZaloAccount) {
+    zaloAccountRef.current = account;
+    setZaloAccount(account);
+  }
+
+  function getZaloAccountFromState(data: ZaloLinkState): ZaloAccount {
+    return {
+      avatar: data.zaloAccountAvatar || data.avatar || '',
+      id: data.zaloAccountId || data.displayName || 'default',
+      name: data.zaloAccountName || data.displayName || '',
+    };
+  }
+
+  async function clearLinkedGroupsForAccount(accountId: string) {
+    if (!token || !accountId || accountId === 'default') return;
+    await apiFetch('/zalo-groups/clear-linked', {
+      method: 'POST',
+      body: JSON.stringify({zaloAccountId: accountId}),
+    }).catch(() => undefined);
+  }
+
   function applyZaloLinkState(data: ZaloLinkState) {
     const status = data.status || 'idle';
+    const nextZaloAccount = getZaloAccountFromState(data);
     setZaloStatus(status);
     setQrCode(data.qrCode || '');
     setQrImage(data.qrImage || '');
+    setZaloAccountState(nextZaloAccount);
     if (data.linked || status === 'logged_in') {
+      const previousAccount = readSavedZaloAccount();
+      const accountChanged =
+        Boolean(previousAccount.id && previousAccount.id !== 'default') &&
+        previousAccount.id !== nextZaloAccount.id;
       setLinkedState(true);
       setLinkStatus('Đã liên kết tài khoản Zalo.');
-      refreshZaloData().catch((error) => notify(error.message));
+      localStorage.setItem(ACTIVE_ZALO_ACCOUNT_KEY, JSON.stringify(nextZaloAccount));
+      if (accountChanged) {
+        setGroups([]);
+        setMessages([]);
+        setHandledMessageIds(new Set());
+        setPendingReplyIds(new Set());
+        setAutoSkipDeadlines({});
+        Object.values(autoSkipTimersRef.current).forEach((timer) => window.clearTimeout(timer));
+        autoSkipTimersRef.current = {};
+        clearLinkedGroupsForAccount(previousAccount.id).catch(() => undefined);
+        notify('Đã đổi tài khoản Zalo, nhóm liên kết cũ đã được làm mới.');
+      }
+      refreshZaloData(nextZaloAccount).catch((error) => notify(error.message));
       return;
     }
     setLinkedState(false);
@@ -502,13 +582,6 @@ export function MobilePwaApp() {
     }
   }
 
-  function saveApiBase() {
-    const cleaned = apiBaseUrl.replace(/\/+$/, '');
-    setApiBaseUrl(cleaned);
-    localStorage.setItem(API_BASE_KEY, cleaned || DEFAULT_API_BASE_URL);
-    notify('Đã lưu API URL.');
-  }
-
   function startLinkFlow() {
     setZaloStatus('creating_qr');
     setLinkStatus('Đang tạo mã QR Zalo...');
@@ -520,13 +593,19 @@ export function MobilePwaApp() {
       .catch((error) => notify(error instanceof Error ? error.message : 'Không lấy được QR.'))
   }
 
-  async function refreshZaloData() {
-    await Promise.all([loadZaloGroups(), loadZaloMessages()]);
+  async function refreshZaloData(account = zaloAccountRef.current) {
+    await Promise.all([loadZaloGroups(account), loadZaloMessages()]);
   }
 
-  async function loadZaloGroups() {
+  async function loadZaloGroups(account = zaloAccountRef.current) {
     const data = (await zaloFetch('/api/zalo/groups')) as unknown as {groups?: ZaloGroup[]};
-    setGroups(Array.isArray(data.groups) ? data.groups : []);
+    const nextGroups = Array.isArray(data.groups) ? data.groups : [];
+    setGroups(nextGroups);
+    syncZaloGroupsToBackend(nextGroups, account)
+      .then((syncedGroups) => {
+        if (syncedGroups.length) setGroups(mergeWatchingState(nextGroups, syncedGroups));
+      })
+      .catch(() => undefined);
   }
 
   async function loadZaloMessages() {
@@ -539,7 +618,42 @@ export function MobilePwaApp() {
       method: 'PATCH',
       body: JSON.stringify({groupId, isWatching}),
     })) as unknown as {groups?: ZaloGroup[]};
-    setGroups(Array.isArray(data.groups) ? data.groups : []);
+    const nextGroups = Array.isArray(data.groups) ? data.groups : [];
+    setGroups(nextGroups);
+    syncZaloGroupsToBackend(nextGroups, zaloAccountRef.current).catch(() => undefined);
+  }
+
+  async function syncZaloGroupsToBackend(nextGroups = groups, account = zaloAccountRef.current) {
+    if (!token || !nextGroups.length) return [];
+    const data = await apiFetch<{groups?: Array<ZaloGroup & {zaloGroupId?: string}>}>('/zalo-groups/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        zaloAccountAvatar: account.avatar,
+        zaloAccountId: account.id || 'default',
+        zaloAccountName: account.name,
+        groups: nextGroups.map((group) => ({
+          avatarUrl: group.avatarUrl,
+          id: group.id,
+          isWatching: group.isWatching,
+          memberCount: group.memberCount,
+          title: group.title,
+        })),
+      }),
+    });
+    return Array.isArray(data.groups) ? data.groups : [];
+  }
+
+  function mergeWatchingState(
+    sourceGroups: ZaloGroup[],
+    syncedGroups: Array<ZaloGroup & {zaloGroupId?: string}>,
+  ) {
+    const watchingMap = new Map(
+      syncedGroups.map((group) => [group.zaloGroupId || group.id, Boolean(group.isWatching)]),
+    );
+    return sourceGroups.map((group) => ({
+      ...group,
+      isWatching: watchingMap.get(group.id) ?? group.isWatching,
+    }));
   }
 
   function clearAutoSkipTimer(messageId: string) {
@@ -736,15 +850,12 @@ export function MobilePwaApp() {
         )}
         {activeTab === 'settings' && (
           <SettingsScreen
-            apiBaseUrl={apiBaseUrl}
             autoReplyExpanded={autoReplyExpanded}
             page={settingsPage}
             settings={settings}
             settingsSyncStatus={settingsSyncStatus}
-            onApiBaseUrlChange={setApiBaseUrl}
             onBack={() => setSettingsPage('home')}
             onOpenPage={setSettingsPage}
-            onSaveApiBase={saveApiBase}
             onToggleAutoReplyExpanded={() => setAutoReplyExpanded((value) => !value)}
             onUpdateSettings={updateSettings}
           />
@@ -788,14 +899,15 @@ export function MobilePwaApp() {
           return (
             <button
               key={tab.key}
+              aria-label={tab.label}
               className={`tab-button ${activeTab === tab.key ? 'active' : ''}`}
+              title={tab.label}
               type="button"
               onClick={() => setActiveTab(tab.key)}>
               <span className="nav-icon-wrap">
                 <Icon size={24} />
                 {badge > 0 && <span className="nav-badge">{badge}</span>}
               </span>
-              <span>{tab.label}</span>
             </button>
           );
         })}
@@ -1339,27 +1451,21 @@ function NotificationsScreen({
 }
 
 function SettingsScreen({
-  apiBaseUrl,
   autoReplyExpanded,
   page,
   settings,
   settingsSyncStatus,
-  onApiBaseUrlChange,
   onBack,
   onOpenPage,
-  onSaveApiBase,
   onToggleAutoReplyExpanded,
   onUpdateSettings,
 }: {
-  apiBaseUrl: string;
   autoReplyExpanded: boolean;
   page: SettingsPage;
   settings: UserSettings;
   settingsSyncStatus: string;
-  onApiBaseUrlChange: (value: string) => void;
   onBack: () => void;
   onOpenPage: (page: SettingsPage) => void;
-  onSaveApiBase: () => void;
   onToggleAutoReplyExpanded: () => void;
   onUpdateSettings: (settings: Partial<UserSettings>) => void;
 }) {
@@ -1388,11 +1494,6 @@ function SettingsScreen({
             description={`${settings.autoAccept ? 'Đang bật' : 'Đang tắt'} · ${settings.replyTemplate || 'Chưa có nội dung'}`}
             onOpen={() => onOpenPage('autoReply')}
           />
-          <SettingsMenuRow
-            title="Kết nối"
-            description="API URL và đồng bộ dữ liệu"
-            onOpen={() => onOpenPage('connection')}
-          />
         </section>
       </>
     );
@@ -1400,7 +1501,6 @@ function SettingsScreen({
 
   const pageTitles: Record<Exclude<SettingsPage, 'home'>, string> = {
     autoReply: 'Tự động trả lời',
-    connection: 'Kết nối',
     filters: 'Lọc thông báo',
     notifications: 'Thông báo',
     quickActions: 'Hành động nhanh',
@@ -1479,13 +1579,6 @@ function SettingsScreen({
         )}
       </section>}
 
-      {page === 'connection' && <section className="settings-section">
-        <div className="settings-field-block">
-          <span>API URL</span>
-          <input value={apiBaseUrl} inputMode="url" onChange={(event) => onApiBaseUrlChange(event.target.value)} />
-          <button className="primary-button" type="button" onClick={onSaveApiBase}>Lưu cấu hình</button>
-        </div>
-      </section>}
     </>
   );
 }

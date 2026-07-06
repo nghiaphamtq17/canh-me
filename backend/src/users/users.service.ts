@@ -45,6 +45,16 @@ export class UsersService {
       .exec();
   }
 
+  updateLoginIp(userId: string | Types.ObjectId, activeLoginIp: string) {
+    return this.userModel
+      .findByIdAndUpdate(
+        userId,
+        {$set: {activeLoginIp, lastLoginAt: new Date()}},
+        {new: true},
+      )
+      .exec();
+  }
+
   private async normalizeExpiredSubscription(
     user: UserDocument | null,
   ): Promise<UserDocument | null> {
