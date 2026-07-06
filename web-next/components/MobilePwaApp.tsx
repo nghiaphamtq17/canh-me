@@ -2,26 +2,33 @@
 
 import {
   Bell,
-  CheckCircle2,
   Home,
-  Info,
   Loader2,
   MessageCircle,
   RefreshCw,
   Search,
   Settings,
+  Share,
+  Smartphone,
   UserCircle,
   X,
 } from 'lucide-react';
-import {FormEvent, useEffect, useMemo, useState} from 'react';
+import {FormEvent, useEffect, useMemo, useRef, useState} from 'react';
 
 const DEFAULT_API_BASE_URL = 'https://canh-me.vercel.app';
 const TOKEN_KEY = 'canh-me-next-token';
 const API_BASE_KEY = 'canh-me-next-api-base';
 const LINKED_KEY = 'canh-me-next-linked';
+const INSTALL_HINT_DISMISSED_KEY = 'canh-me-next-install-dismissed';
 
 type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
 type AuthMode = 'login' | 'register';
+type InstallPlatform = 'android' | 'ios' | 'other';
+
+type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{outcome: 'accepted' | 'dismissed'; platform: string}>;
+};
 
 type User = {
   id: string;
@@ -64,9 +71,32 @@ type ZaloMessage = {
   createdAt: number;
   id: string;
   msgType: string;
+  quoteData?: Record<string, unknown>;
   senderId: string;
   senderName: string;
   text: string;
+};
+
+type NotificationSoundType = 'default' | 'beep' | 'silent' | 'custom';
+
+type UserSettings = {
+  autoAccept: boolean;
+  autoSkipSeconds: number;
+  buttonPosition: 'Bên trái' | 'Bên phải';
+  dedupeNotifications: boolean;
+  excludeKeywords: string[];
+  filterNotifications: boolean;
+  includeKeywords: string[];
+  notificationFontSize: number;
+  notificationSoundName: string;
+  notificationSoundType: NotificationSoundType;
+  notifyOnRide: boolean;
+  playRideSound: boolean;
+  replyTemplate: string;
+  showImagePreview: boolean;
+  showVoiceMessage: boolean;
+  swipeToReply: boolean;
+  tapToQuickReceive: boolean;
 };
 
 type ZaloLinkState = {
@@ -79,6 +109,26 @@ type ZaloLinkState = {
   sessionId?: string;
   startedAt?: number;
   status?: string;
+};
+
+const defaultSettings: UserSettings = {
+  autoAccept: false,
+  autoSkipSeconds: 30,
+  buttonPosition: 'Bên trái',
+  dedupeNotifications: true,
+  excludeKeywords: ['hủy', 'huỷ', 'đã nhận', 'full', 'xong'],
+  filterNotifications: true,
+  includeKeywords: ['tin', 'đón', 'trả', 'đi', 'km'],
+  notificationFontSize: 12,
+  notificationSoundName: '',
+  notificationSoundType: 'default',
+  notifyOnRide: true,
+  playRideSound: true,
+  replyTemplate: 'Em xác nhận ạ',
+  showImagePreview: true,
+  showVoiceMessage: true,
+  swipeToReply: false,
+  tapToQuickReceive: false,
 };
 
 const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
@@ -107,11 +157,21 @@ export function MobilePwaApp() {
   const [linkStatus, setLinkStatus] = useState('Chưa liên kết Zalo.');
   const [loadingText, setLoadingText] = useState('');
   const [toast, setToast] = useState('');
-  const [keywords, setKeywords] = useState(['tin', 'đón', 'sân bay']);
-  const [keywordDraft, setKeywordDraft] = useState('');
+  const [settings, setSettings] = useState<UserSettings>(defaultSettings);
+  const [settingsSyncStatus, setSettingsSyncStatus] = useState('');
+  const [autoReplyExpanded, setAutoReplyExpanded] = useState(false);
   const [messageSubTab, setMessageSubTab] = useState<'all' | 'watching' | 'history'>('all');
   const [messageSearch, setMessageSearch] = useState('');
   const [showWatchingNotificationsOnly, setShowWatchingNotificationsOnly] = useState(false);
+  const [handledMessageIds, setHandledMessageIds] = useState<Set<string>>(new Set());
+  const [pendingReplyIds, setPendingReplyIds] = useState<Set<string>>(new Set());
+  const [autoSkipDeadlines, setAutoSkipDeadlines] = useState<Record<string, number>>({});
+  const [installPlatform, setInstallPlatform] = useState<InstallPlatform>('other');
+  const [installDismissed, setInstallDismissed] = useState(false);
+  const [installStandalone, setInstallStandalone] = useState(false);
+  const [canPromptInstall, setCanPromptInstall] = useState(false);
+  const autoSkipTimersRef = useRef<Record<string, number>>({});
+  const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
 
   const loggedIn = Boolean(user);
   const displayPlans = plans;
@@ -121,19 +181,49 @@ export function MobilePwaApp() {
     [groups],
   );
   const watchFeed = useMemo(
-    () => messages.filter((message) => watchedGroupIds.has(message.conversationId)),
-    [messages, watchedGroupIds],
+    () =>
+      messages.filter((message) => {
+        if (!watchedGroupIds.has(message.conversationId)) return false;
+        if (handledMessageIds.has(message.id)) return false;
+        if (!settings.filterNotifications) return true;
+        const text = [message.conversationTitle, message.senderName, message.text]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        const include = settings.includeKeywords.map((keyword) => keyword.toLowerCase()).filter(Boolean);
+        const exclude = settings.excludeKeywords.map((keyword) => keyword.toLowerCase()).filter(Boolean);
+        const matchesInclude = include.length === 0 || include.some((keyword) => text.includes(keyword));
+        const matchesExclude = exclude.some((keyword) => text.includes(keyword));
+        return matchesInclude && !matchesExclude;
+      }),
+    [handledMessageIds, messages, settings.excludeKeywords, settings.filterNotifications, settings.includeKeywords, watchedGroupIds],
   );
   const activeNotificationCount = canUseApp && linked ? watchFeed.length : 0;
+  const showInstallHint =
+    !installStandalone &&
+    !installDismissed &&
+    (installPlatform === 'ios' || canPromptInstall);
 
   useEffect(() => {
     setApiBaseUrl((localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
     const savedToken = localStorage.getItem(TOKEN_KEY) || '';
     setTokenState(savedToken);
     setLinked(localStorage.getItem(LINKED_KEY) === 'true');
+    setInstallDismissed(localStorage.getItem(INSTALL_HINT_DISMISSED_KEY) === 'true');
+    setInstallPlatform(detectInstallPlatform());
+    setInstallStandalone(isStandaloneMode());
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
     }
+
+    const handleBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      deferredInstallPromptRef.current = event as BeforeInstallPromptEvent;
+      setCanPromptInstall(true);
+      setInstallPlatform((current) => (current === 'ios' ? current : 'android'));
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
   }, []);
 
   useEffect(() => {
@@ -179,6 +269,31 @@ export function MobilePwaApp() {
     return () => events.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canUseApp, token]);
+
+  useEffect(() => {
+    if (!canUseApp) return;
+    for (const message of watchFeed) {
+      if (!autoSkipDeadlines[message.id]) scheduleAutoSkip(message);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUseApp, settings.autoSkipSeconds, watchFeed]);
+
+  useEffect(() => {
+    if (!settings.autoAccept || !canUseApp) return;
+    for (const message of watchFeed) {
+      if (!pendingReplyIds.has(message.id) && !handledMessageIds.has(message.id)) {
+        markMessageHandled(message, 'take');
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canUseApp, handledMessageIds, pendingReplyIds, settings.autoAccept, watchFeed]);
+
+  useEffect(() => {
+    const timers = autoSkipTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timer) => window.clearTimeout(timer));
+    };
+  }, []);
 
   const header = useMemo(() => {
     const map: Record<TabKey, {title: string; subtitle: string}> = {
@@ -249,6 +364,23 @@ export function MobilePwaApp() {
     window.setTimeout(() => setToast(''), 2800);
   }
 
+  function dismissInstallHint() {
+    setInstallDismissed(true);
+    localStorage.setItem(INSTALL_HINT_DISMISSED_KEY, 'true');
+  }
+
+  async function promptInstall() {
+    if (!deferredInstallPromptRef.current) {
+      notify('Trên iOS hãy mở bằng Safari, bấm Chia sẻ, rồi chọn Thêm vào Màn hình chính.');
+      return;
+    }
+    await deferredInstallPromptRef.current.prompt();
+    const choice = await deferredInstallPromptRef.current.userChoice;
+    deferredInstallPromptRef.current = null;
+    setCanPromptInstall(false);
+    if (choice.outcome === 'accepted') dismissInstallHint();
+  }
+
   async function apiFetch<T>(path: string, options: RequestInit = {}, authToken = token): Promise<T> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -265,17 +397,39 @@ export function MobilePwaApp() {
   async function loadDashboard(authToken = token) {
     setLoadingText('Đang tải dữ liệu...');
     try {
-      const [me, livePlans, config] = await Promise.all([
+      const [me, livePlans, config, remoteSettings] = await Promise.all([
         apiFetch<User | null>('/auth/me', {}, authToken),
         apiFetch<Plan[]>('/subscription-plans', {}, authToken),
         apiFetch<PaymentConfig>('/payment-config', {}, authToken),
+        apiFetch<Partial<UserSettings>>('/settings', {}, authToken).catch(() => null),
       ]);
       setUser(me);
       setPlans(Array.isArray(livePlans) ? livePlans : []);
       setPaymentConfig(config || {});
+      if (remoteSettings) setSettings(normalizeSettings(remoteSettings));
     } finally {
       setLoadingText('');
     }
+  }
+
+  function updateSettings(partial: Partial<UserSettings>) {
+    setSettings((current) => {
+      const next = normalizeSettings({...current, ...partial});
+      setSettingsSyncStatus('Đang lưu cài đặt...');
+      apiFetch('/settings', {
+        method: 'PUT',
+        body: JSON.stringify(settingsToPayload(next)),
+      })
+        .then(() => {
+          setSettingsSyncStatus('Đã đồng bộ cài đặt.');
+          window.setTimeout(() => setSettingsSyncStatus(''), 1800);
+        })
+        .catch((error) => {
+          setSettingsSyncStatus('Không lưu được cài đặt.');
+          notify(error instanceof Error ? error.message : 'Không lưu được cài đặt.');
+        });
+      return next;
+    });
   }
 
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
@@ -379,13 +533,114 @@ export function MobilePwaApp() {
     setGroups(Array.isArray(data.groups) ? data.groups : []);
   }
 
+  function clearAutoSkipTimer(messageId: string) {
+    const timer = autoSkipTimersRef.current[messageId];
+    if (timer) {
+      window.clearTimeout(timer);
+      delete autoSkipTimersRef.current[messageId];
+    }
+    setAutoSkipDeadlines((current) => {
+      if (!current[messageId]) return current;
+      const next = {...current};
+      delete next[messageId];
+      return next;
+    });
+  }
+
+  function scheduleAutoSkip(message: ZaloMessage) {
+    clearAutoSkipTimer(message.id);
+    setAutoSkipDeadlines((current) => ({
+      ...current,
+      [message.id]: Date.now() + settings.autoSkipSeconds * 1000,
+    }));
+    autoSkipTimersRef.current[message.id] = window.setTimeout(() => {
+      setPendingReplyIds((current) => {
+        const next = new Set(current);
+        next.delete(message.id);
+        return next;
+      });
+      setHandledMessageIds((current) => new Set(current).add(message.id));
+      setAutoSkipDeadlines((current) => {
+        const next = {...current};
+        delete next[message.id];
+        return next;
+      });
+      delete autoSkipTimersRef.current[message.id];
+    }, settings.autoSkipSeconds * 1000);
+  }
+
+  async function markMessageHandled(message: ZaloMessage, action: 'take' | 'skip') {
+    clearAutoSkipTimer(message.id);
+    if (action === 'take') {
+      setPendingReplyIds((current) => new Set(current).add(message.id));
+      try {
+        await consumeUsage(message.id);
+        await saveRideHistory(message);
+        await zaloFetch('/api/zalo/reply', {
+          method: 'POST',
+          body: JSON.stringify({
+            conversationId: message.conversationId,
+            quoteData: message.quoteData,
+            text: settings.replyTemplate,
+          }),
+        });
+        setPendingReplyIds((current) => {
+          const next = new Set(current);
+          next.delete(message.id);
+          return next;
+        });
+        setHandledMessageIds((current) => new Set(current).add(message.id));
+        notify(`Đã xác nhận: ${settings.replyTemplate || 'Em xác nhận ạ'}`);
+      } catch (error) {
+        setPendingReplyIds((current) => {
+          const next = new Set(current);
+          next.delete(message.id);
+          return next;
+        });
+        scheduleAutoSkip(message);
+        notify(error instanceof Error ? error.message : 'Không xác nhận được tin.');
+      }
+      return;
+    }
+    setHandledMessageIds((current) => new Set(current).add(message.id));
+    notify('Đã bỏ qua tin này.');
+  }
+
+  async function consumeUsage(messageId: string) {
+    return apiFetch('/subscription-usage/consume', {
+      method: 'POST',
+      body: JSON.stringify({messageId}),
+    });
+  }
+
+  async function saveRideHistory(message: ZaloMessage) {
+    return apiFetch('/ride-history', {
+      method: 'POST',
+      body: JSON.stringify({
+        conversationId: message.conversationId,
+        conversationTitle: message.conversationTitle,
+        createdAt: message.createdAt,
+        messageId: message.id,
+        msgType: message.msgType,
+        senderId: message.senderId,
+        senderName: message.senderName,
+        text: message.text,
+      }),
+    });
+  }
+
   if (!loggedIn) {
     return (
       <AuthGate
         authMode={authMode}
+        canPromptInstall={canPromptInstall}
+        installPlatform={installPlatform}
+        showInstallHint={showInstallHint}
         loadingText={loadingText}
         toast={toast}
         onAuthModeChange={setAuthMode}
+        onDismissInstallHint={dismissInstallHint}
+        onPromptInstall={promptInstall}
         onLogin={handleAuth}
       />
     );
@@ -407,6 +662,15 @@ export function MobilePwaApp() {
         <section className="notice-strip">*Hãy luôn mở ứng dụng để không bỏ lỡ tin nhắn</section>
       )}
 
+      {showInstallHint && (
+        <InstallShortcutCard
+          canPromptInstall={canPromptInstall}
+          platform={installPlatform}
+          onDismiss={dismissInstallHint}
+          onPromptInstall={promptInstall}
+        />
+      )}
+
       <main>
         {activeTab === 'watch' && (
           <WatchScreen
@@ -419,6 +683,10 @@ export function MobilePwaApp() {
             onOpenAccount={() => setActiveTab('account')}
             onOpenMessages={() => setActiveTab('messages')}
             onStartLink={startLinkFlow}
+            autoSkipDeadlines={autoSkipDeadlines}
+            onHandleMessage={markMessageHandled}
+            pendingReplyIds={pendingReplyIds}
+            settings={settings}
             watchFeed={watchFeed}
             watchedGroupsCount={watchedGroupIds.size}
           />
@@ -441,18 +709,13 @@ export function MobilePwaApp() {
         {activeTab === 'settings' && (
           <SettingsScreen
             apiBaseUrl={apiBaseUrl}
-            keywords={keywords}
-            keywordDraft={keywordDraft}
-            onAddKeyword={() => {
-              const value = keywordDraft.trim();
-              if (!value) return;
-              setKeywords((current) => Array.from(new Set([...current, value])));
-              setKeywordDraft('');
-            }}
+            autoReplyExpanded={autoReplyExpanded}
+            settings={settings}
+            settingsSyncStatus={settingsSyncStatus}
             onApiBaseUrlChange={setApiBaseUrl}
-            onKeywordDraftChange={setKeywordDraft}
-            onRemoveKeyword={(value) => setKeywords((current) => current.filter((item) => item !== value))}
             onSaveApiBase={saveApiBase}
+            onToggleAutoReplyExpanded={() => setAutoReplyExpanded((value) => !value)}
+            onUpdateSettings={updateSettings}
           />
         )}
         {activeTab === 'notifications' && (
@@ -531,20 +794,38 @@ export function MobilePwaApp() {
 
 function AuthGate({
   authMode,
+  canPromptInstall,
+  installPlatform,
   loadingText,
+  showInstallHint,
   toast,
   onAuthModeChange,
+  onDismissInstallHint,
+  onPromptInstall,
   onLogin,
 }: {
   authMode: AuthMode;
+  canPromptInstall: boolean;
+  installPlatform: InstallPlatform;
   loadingText: string;
+  showInstallHint: boolean;
   toast: string;
   onAuthModeChange: (mode: AuthMode) => void;
+  onDismissInstallHint: () => void;
+  onPromptInstall: () => void;
   onLogin: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const isRegister = authMode === 'register';
   return (
     <div className="auth-shell">
+      {showInstallHint && (
+        <InstallShortcutCard
+          canPromptInstall={canPromptInstall}
+          platform={installPlatform}
+          onDismiss={onDismissInstallHint}
+          onPromptInstall={onPromptInstall}
+        />
+      )}
       <section className="auth-card">
         <h1>{isRegister ? 'Đăng ký' : 'Đăng nhập'}</h1>
         <p className="muted">Đăng nhập tài khoản Canh me trước khi liên kết Zalo.</p>
@@ -593,28 +874,81 @@ function AuthGate({
   );
 }
 
+function InstallShortcutCard({
+  canPromptInstall,
+  onDismiss,
+  onPromptInstall,
+  platform,
+}: {
+  canPromptInstall: boolean;
+  onDismiss: () => void;
+  onPromptInstall: () => void;
+  platform: InstallPlatform;
+}) {
+  const isIos = platform === 'ios';
+  return (
+    <section className="install-card">
+      <div className="install-icon">
+        <Smartphone size={22} />
+      </div>
+      <div className="install-copy">
+        <h2>{isIos ? 'Thêm vào màn hình chính' : 'Cài Canh Me'}</h2>
+        {isIos ? (
+          <ol>
+            <li>Mở trang này bằng Safari trên iPhone.</li>
+            <li>
+              Bấm <Share size={15} /> Chia sẻ.
+            </li>
+            <li>Chọn Thêm vào Màn hình chính.</li>
+          </ol>
+        ) : (
+          <p>Cài PWA để mở như app và giữ giao diện toàn màn hình.</p>
+        )}
+      </div>
+      <div className="install-actions">
+        {!isIos && canPromptInstall && (
+          <button className="primary-button" type="button" onClick={onPromptInstall}>
+            Cài app
+          </button>
+        )}
+        <button className="text-button" type="button" onClick={onDismiss}>
+          Để sau
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function WatchScreen({
+  autoSkipDeadlines,
   canUseApp,
   linked,
   linkStatus,
   qrCode,
   qrImage,
   zaloStatus,
+  onHandleMessage,
   onOpenAccount,
   onOpenMessages,
   onStartLink,
+  pendingReplyIds,
+  settings,
   watchedGroupsCount,
   watchFeed,
 }: {
+  autoSkipDeadlines: Record<string, number>;
   canUseApp: boolean;
   linked: boolean;
   linkStatus: string;
   qrCode: string;
   qrImage: string;
   zaloStatus: string;
+  onHandleMessage: (message: ZaloMessage, action: 'take' | 'skip') => void;
   onOpenAccount: () => void;
   onOpenMessages: () => void;
   onStartLink: () => void;
+  pendingReplyIds: Set<string>;
+  settings: UserSettings;
   watchedGroupsCount: number;
   watchFeed: ZaloMessage[];
 }) {
@@ -657,9 +991,17 @@ function WatchScreen({
             {watchFeed.map((message) => (
               <RideCard
                 key={message.id}
-                group={message.conversationTitle}
-                sender={message.senderName || 'Zalo'}
-                text={message.text}
+                autoSkipDeadline={autoSkipDeadlines[message.id]}
+                autoSkipSeconds={settings.autoSkipSeconds}
+                buttonPosition={settings.buttonPosition}
+                fontSize={settings.notificationFontSize}
+                isSending={pendingReplyIds.has(message.id)}
+                message={message}
+                replyText={settings.replyTemplate}
+                swipeToReply={settings.swipeToReply}
+                tapToQuickReceive={settings.tapToQuickReceive}
+                onSkip={() => onHandleMessage(message, 'skip')}
+                onTake={() => onHandleMessage(message, 'take')}
               />
             ))}
           </div>
@@ -813,9 +1155,7 @@ function MessagesScreen({
               {visibleMessages.map((message) => (
                 <RideCard
                   key={message.id}
-                  group={message.conversationTitle}
-                  sender={message.senderName || 'Zalo'}
-                  text={message.text}
+                  message={message}
                 />
               ))}
             </div>
@@ -887,82 +1227,99 @@ function NotificationsScreen({
 
 function SettingsScreen({
   apiBaseUrl,
-  keywords,
-  keywordDraft,
-  onAddKeyword,
+  autoReplyExpanded,
+  settings,
+  settingsSyncStatus,
   onApiBaseUrlChange,
-  onKeywordDraftChange,
-  onRemoveKeyword,
   onSaveApiBase,
+  onToggleAutoReplyExpanded,
+  onUpdateSettings,
 }: {
   apiBaseUrl: string;
-  keywords: string[];
-  keywordDraft: string;
-  onAddKeyword: () => void;
+  autoReplyExpanded: boolean;
+  settings: UserSettings;
+  settingsSyncStatus: string;
   onApiBaseUrlChange: (value: string) => void;
-  onKeywordDraftChange: (value: string) => void;
-  onRemoveKeyword: (value: string) => void;
   onSaveApiBase: () => void;
+  onToggleAutoReplyExpanded: () => void;
+  onUpdateSettings: (settings: Partial<UserSettings>) => void;
 }) {
   return (
     <>
-      <section className="panel">
-        <div className="panel-title">
-          <h2>Kết nối</h2>
-          <CheckCircle2 size={20} color="var(--ok)" />
-        </div>
-        <div className="form-grid">
-          <label className="field">
-            <span>API URL</span>
-            <input value={apiBaseUrl} inputMode="url" onChange={(event) => onApiBaseUrlChange(event.target.value)} />
+      {settingsSyncStatus && <p className="settings-sync-status">{settingsSyncStatus}</p>}
+
+      <section className="settings-section">
+        <SettingSwitchRow title="Đẩy TB" infoText="Gửi thông báo tin mới lên thiết bị khi app nhận được nội dung phù hợp." value={settings.notifyOnRide} onValueChange={(value) => onUpdateSettings({notifyOnRide: value})} />
+        <SettingSwitchRow title="Âm báo" infoText="Bật hoặc tắt âm thanh khi có thông báo tin mới." value={settings.playRideSound} onValueChange={(value) => onUpdateSettings({playRideSound: value})} />
+        <ValueSettingRow
+          title="Chọn chuông"
+          value={getNotificationSoundLabel(settings.notificationSoundType)}
+          onPress={() => {
+            const order: NotificationSoundType[] = ['default', 'beep', 'silent', 'custom'];
+            onUpdateSettings({notificationSoundType: order[(order.indexOf(settings.notificationSoundType) + 1) % order.length]});
+          }}
+        />
+        {settings.notificationSoundType === 'custom' && (
+          <label className="settings-field-block">
+            <span>File âm thanh riêng</span>
+            <input value={settings.notificationSoundName} placeholder="Tên file .caf, .aiff hoặc .wav" onChange={(event) => onUpdateSettings({notificationSoundName: event.target.value})} />
           </label>
-          <button className="primary-button" type="button" onClick={onSaveApiBase}>
-            Lưu cấu hình
-          </button>
+        )}
+        <SettingSwitchRow title="Lọc trùng" infoText="Bỏ qua các tin đã xử lý để tránh báo nhiều lần cùng một nội dung." value={settings.dedupeNotifications} onValueChange={(value) => onUpdateSettings({dedupeNotifications: value})} />
+        <SettingSwitchRow title="Ảnh" infoText="Hiển thị ảnh đính kèm trong tin nhắn nếu có." value={settings.showImagePreview} onValueChange={(value) => onUpdateSettings({showImagePreview: value})} />
+        <SettingSwitchRow title="Tin thoại" infoText="Hiển thị tin nhắn thoại trong danh sách tin." value={settings.showVoiceMessage} onValueChange={(value) => onUpdateSettings({showVoiceMessage: value})} />
+      </section>
+
+      <section className="settings-section">
+        <SettingSwitchRow title="Lọc TB" strong infoText="Chỉ đẩy thông báo khi tin nhắn khớp nhóm từ khóa bên dưới." value={settings.filterNotifications} onValueChange={(value) => onUpdateSettings({filterNotifications: value})} />
+        <KeywordEditor title="Hiện khi có" infoText="App sẽ báo khi tin nhắn chứa một trong các từ này. Để trống nghĩa là không giới hạn từ khóa hiện." keywords={settings.includeKeywords} placeholder="Thêm từ khóa" onChange={(includeKeywords) => onUpdateSettings({includeKeywords})} />
+        <div className="setting-divider" />
+        <KeywordEditor title="Ẩn khi có" infoText="App sẽ bỏ qua tin nhắn nếu chứa một trong các từ này, dù tin đó khớp nhóm từ khóa hiện." keywords={settings.excludeKeywords} placeholder="Thêm từ khóa" onChange={(excludeKeywords) => onUpdateSettings({excludeKeywords})} />
+      </section>
+
+      <section className="settings-section">
+        <div className="slider-block">
+          <span>Cỡ chữ thông báo</span>
+          <input type="range" min={12} max={24} step={2} value={settings.notificationFontSize} onChange={(event) => onUpdateSettings({notificationFontSize: Number(event.target.value)})} />
+          <strong>{settings.notificationFontSize}</strong>
         </div>
       </section>
-      <section className="panel">
-        <div className="panel-title">
-          <h2>Lọc thông báo</h2>
-          <Info size={20} color="var(--accent)" />
+
+      <section className="settings-section">
+        <ValueSettingRow title="Bỏ qua sau" value={`${settings.autoSkipSeconds}s`} onPress={() => onUpdateSettings({autoSkipSeconds: settings.autoSkipSeconds >= 60 ? 15 : settings.autoSkipSeconds + 15})} />
+        <SettingSwitchRow title="Chạm nhận" infoText="Chạm vào tin nhắn để xác nhận nhanh thay vì phải bấm nút riêng." value={settings.tapToQuickReceive} onValueChange={(value) => onUpdateSettings({tapToQuickReceive: value})} />
+        <div className="editable-setting-block">
+          <strong>Nội dung trả lời</strong>
+          <p>Tin nhắn sẽ tự gửi khi bấm “Xác nhận”.</p>
+          <textarea value={settings.replyTemplate} placeholder="Em xác nhận ạ" onChange={(event) => onUpdateSettings({replyTemplate: event.target.value})} />
         </div>
-        <div className="form-grid">
-          <label className="field">
-            <span>Hiện khi có</span>
-            <input value={keywordDraft} placeholder="Thêm từ khóa" onChange={(event) => onKeywordDraftChange(event.target.value)} />
-          </label>
-          <button className="primary-button" type="button" onClick={onAddKeyword}>
-            Thêm từ khóa
-          </button>
-          <div className="chips">
-            {keywords.map((keyword) => (
-              <button className="chip" key={keyword} type="button" onClick={() => onRemoveKeyword(keyword)}>
-                {keyword}
-                <X size={15} />
-              </button>
-            ))}
+        <SettingSwitchRow title="Vuốt trả lời" value={settings.swipeToReply} onValueChange={(value) => onUpdateSettings({swipeToReply: value})} />
+        <ValueSettingRow title="Vị trí nút" value={settings.buttonPosition} onPress={() => onUpdateSettings({buttonPosition: settings.buttonPosition === 'Bên trái' ? 'Bên phải' : 'Bên trái'})} />
+      </section>
+
+      <section className="settings-section">
+        <SettingSwitchRow title="Tự động nhận" strong infoText="Khi bật, app tự xác nhận tin mới khớp bộ lọc và gửi nội dung trả lời đã cấu hình." value={settings.autoAccept} onValueChange={(value) => onUpdateSettings({autoAccept: value})} />
+        <button className="expand-button" type="button" onClick={onToggleAutoReplyExpanded}>
+          {autoReplyExpanded ? 'Thu gọn⌃' : 'Mở rộng⌄'}
+        </button>
+        {autoReplyExpanded && (
+          <div className="auto-reply-panel">
+            <h3>Tự động trả lời</h3>
+            <p>{settings.autoAccept ? 'Đang bật: tin khớp bộ lọc sẽ tự nhận và gửi trả lời.' : 'Đang tắt: app chỉ hiện card để bạn tự xác nhận.'}</p>
+            <AutoReplySummary label="Nội dung" value={settings.replyTemplate || 'Chưa có nội dung'} />
+            <AutoReplySummary label="Điều kiện" value={settings.filterNotifications ? 'Theo từ khóa lọc TB' : 'Mọi tin từ nhóm đang canh'} />
+            <AutoReplySummary label="Hiệu lực" value={`${settings.autoSkipSeconds}s`} />
+            <AutoReplySummary label="Thao tác nhanh" value={[settings.tapToQuickReceive ? 'Chạm nhận' : '', settings.swipeToReply ? 'Vuốt trả lời' : ''].filter(Boolean).join(' · ') || 'Chưa bật'} />
           </div>
-        </div>
+        )}
       </section>
-      <section className="panel">
-        <div className="settings-list">
-          <SettingRow title="Đẩy TB" value="Bật" />
-          <SettingRow title="Âm báo" value="Mặc định" />
-          <SettingRow title="Lọc trùng" value="Bật" />
-          <SettingRow title="Chạm nhận" value="Tắt" />
-          <SettingRow title="Vuốt trả lời" value="Tắt" />
-          <SettingRow title="Tự động nhận" value="Tắt" />
+
+      <section className="settings-section">
+        <div className="settings-field-block">
+          <span>API URL</span>
+          <input value={apiBaseUrl} inputMode="url" onChange={(event) => onApiBaseUrlChange(event.target.value)} />
+          <button className="primary-button" type="button" onClick={onSaveApiBase}>Lưu cấu hình</button>
         </div>
-      </section>
-      <section className="panel">
-        <div className="panel-title">
-          <h2>Cài như app</h2>
-        </div>
-        <ol className="install-steps">
-          <li>iOS: mở bằng Safari, bấm Chia sẻ, chọn Thêm vào Màn hình chính.</li>
-          <li>Android: mở bằng Chrome, bấm menu, chọn Cài đặt ứng dụng.</li>
-          <li>Hosting thật cần HTTPS để PWA hoạt động đúng.</li>
-        </ol>
       </section>
     </>
   );
@@ -1109,25 +1466,219 @@ function PaymentModal({
   );
 }
 
-function RideCard({group, sender, text}: {group: string; sender: string; text: string}) {
+function RideCard({
+  autoSkipDeadline,
+  autoSkipSeconds,
+  buttonPosition = 'Bên trái',
+  fontSize = 12,
+  isSending = false,
+  message,
+  replyText = 'Em xác nhận ạ',
+  swipeToReply = false,
+  tapToQuickReceive = false,
+  onSkip,
+  onTake,
+}: {
+  autoSkipDeadline?: number;
+  autoSkipSeconds?: number;
+  buttonPosition?: 'Bên trái' | 'Bên phải';
+  fontSize?: number;
+  isSending?: boolean;
+  message: ZaloMessage;
+  replyText?: string;
+  swipeToReply?: boolean;
+  tapToQuickReceive?: boolean;
+  onSkip?: () => void;
+  onTake?: () => void;
+}) {
+  const [dragStart, setDragStart] = useState<number | null>(null);
+  const quickHint = swipeToReply
+    ? 'Vuốt phải nhận · Vuốt trái bỏ qua'
+    : tapToQuickReceive
+      ? 'Chạm nội dung để nhận nhanh'
+      : '';
+  const hasActions = Boolean(onTake || onSkip);
   return (
-    <article className="ride-card">
-      <strong>{text}</strong>
-      <p>Nhóm: {group}</p>
-      <p>{sender}</p>
-      <div className="split-row">
-        <button className="primary-button" type="button">Xác nhận</button>
-        <button className="secondary-button" type="button">Bỏ qua</button>
-      </div>
+    <article
+      className={`ride-card ${swipeToReply ? 'swipe-enabled' : ''}`}
+      onPointerDown={(event) => {
+        if (swipeToReply && !isSending) setDragStart(event.clientX);
+      }}
+      onPointerUp={(event) => {
+        if (dragStart === null || !swipeToReply || isSending) return;
+        const delta = event.clientX - dragStart;
+        setDragStart(null);
+        if (delta > 72) onTake?.();
+        else if (delta < -72) onSkip?.();
+      }}>
+      {quickHint && <span className="quick-hint">{quickHint}</span>}
+      <button
+        className="ride-tap-area"
+        type="button"
+        disabled={!tapToQuickReceive || isSending}
+        onClick={() => {
+          if (tapToQuickReceive) onTake?.();
+        }}>
+        <strong style={{fontSize: `${Math.max(12, Math.min(24, fontSize)) + 5}px`}}>{message.text}</strong>
+        <span className="ride-meta-line">
+          <span>Nhóm: {message.conversationTitle}</span>
+          <span>{message.senderName || 'Zalo'}</span>
+        </span>
+      </button>
+      {hasActions && (
+        <div className={`ride-actions ${buttonPosition === 'Bên phải' ? 'right' : ''}`}>
+          <button className="primary-button" type="button" disabled={isSending} onClick={onTake}>
+            {isSending ? 'Đang gửi...' : 'Xác nhận'}
+          </button>
+          <button className="secondary-button" type="button" onClick={onSkip}>
+            Bỏ qua
+          </button>
+        </div>
+      )}
+      {autoSkipDeadline && autoSkipSeconds ? (
+        <div className="auto-skip-box">
+          <div className="auto-skip-track">
+            <div
+              className="auto-skip-fill"
+              style={{animationDuration: `${Math.max(1, autoSkipSeconds)}s`}}
+            />
+          </div>
+        </div>
+      ) : null}
+      <p className="reply-preview">Trả lời: {replyText || 'Chưa có nội dung'}</p>
     </article>
   );
 }
 
-function SettingRow({title, value}: {title: string; value: string}) {
+function SettingSwitchRow({
+  infoText,
+  onValueChange,
+  strong = false,
+  title,
+  value,
+}: {
+  infoText?: string;
+  onValueChange: (value: boolean) => void;
+  strong?: boolean;
+  title: string;
+  value: boolean;
+}) {
   return (
     <div className="setting-row">
+      <span className="setting-title-row">
+        <strong className={strong ? 'strong' : ''}>{title}</strong>
+        {infoText && (
+          <button className="info-dot" type="button" title={infoText} aria-label={`${title} info`}>
+            i
+          </button>
+        )}
+      </span>
+      <button
+        className={`switch ${value ? 'on' : ''}`}
+        type="button"
+        role="switch"
+        aria-checked={value}
+        onClick={() => onValueChange(!value)}>
+        <span />
+      </button>
+    </div>
+  );
+}
+
+function ValueSettingRow({onPress, title, value}: {onPress: () => void; title: string; value: string}) {
+  return (
+    <button className="setting-row value-row-button" type="button" onClick={onPress}>
       <strong>{title}</strong>
-      <span className="muted">{value}</span>
+      <span className="value-row">
+        <span>{value}</span>
+        <span className="chevron">›</span>
+      </span>
+    </button>
+  );
+}
+
+function KeywordEditor({
+  infoText,
+  keywords,
+  onChange,
+  placeholder,
+  title,
+}: {
+  infoText: string;
+  keywords: string[];
+  onChange: (keywords: string[]) => void;
+  placeholder: string;
+  title: string;
+}) {
+  const [draft, setDraft] = useState('');
+  const [editingIndex, setEditingIndex] = useState<number | null>(null);
+
+  function commitDraft() {
+    const value = draft.trim();
+    if (!value) return;
+    const next = [...keywords];
+    if (editingIndex === null) {
+      if (!next.some((keyword) => keyword.toLowerCase() === value.toLowerCase())) next.push(value);
+    } else {
+      next[editingIndex] = value;
+    }
+    onChange(next);
+    setDraft('');
+    setEditingIndex(null);
+  }
+
+  return (
+    <div className="keyword-editor">
+      <div className="keyword-header">
+        <strong>{title}</strong>
+        <button className="info-dot" type="button" title={infoText} aria-label={`${title} info`}>
+          i
+        </button>
+      </div>
+      <div className="keyword-input-row">
+        <input
+          value={draft}
+          placeholder={placeholder}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commitDraft();
+          }}
+        />
+        <button type="button" onClick={commitDraft}>
+          {editingIndex === null ? '+' : '✓'}
+        </button>
+      </div>
+      <div className="chips">
+        {keywords.length ? (
+          keywords.map((keyword, index) => (
+            <span className={`chip ${editingIndex === index ? 'editing' : ''}`} key={`${keyword}-${index}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(keyword);
+                  setEditingIndex(index);
+                }}>
+                {keyword}
+              </button>
+              <button type="button" aria-label={`Xóa ${keyword}`} onClick={() => onChange(keywords.filter((_, itemIndex) => itemIndex !== index))}>
+                ×
+              </button>
+            </span>
+          ))
+        ) : (
+          <p className="muted">Chưa có từ khóa.</p>
+        )}
+      </div>
+      <p className="keyword-hint">Chạm từ khóa để sửa.</p>
+    </div>
+  );
+}
+
+function AutoReplySummary({label, value}: {label: string; value: string}) {
+  return (
+    <div className="auto-reply-summary-row">
+      <span>{label}</span>
+      <strong>{value}</strong>
     </div>
   );
 }
@@ -1147,6 +1698,71 @@ function canListenForMessages(user: User) {
     user.subscriptionStatus === 'active' &&
     !isSubscriptionExpired(user) &&
     user.subscriptionPlanNotificationsEnabled !== false
+  );
+}
+
+function normalizeSettings(value: Partial<UserSettings> | null | undefined): UserSettings {
+  const input = value || {};
+  return {
+    ...defaultSettings,
+    ...input,
+    autoSkipSeconds: Number(input.autoSkipSeconds || defaultSettings.autoSkipSeconds),
+    buttonPosition: input.buttonPosition === 'Bên phải' ? 'Bên phải' : 'Bên trái',
+    excludeKeywords: normalizeKeywordList(input.excludeKeywords, defaultSettings.excludeKeywords),
+    includeKeywords: normalizeKeywordList(input.includeKeywords, defaultSettings.includeKeywords),
+    notificationFontSize: Number(input.notificationFontSize || defaultSettings.notificationFontSize),
+    notificationSoundType: isNotificationSoundType(input.notificationSoundType)
+      ? input.notificationSoundType
+      : defaultSettings.notificationSoundType,
+  };
+}
+
+function normalizeKeywordList(value: unknown, fallback: string[]) {
+  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
+  if (typeof value === 'string') return value.split(',').map((item) => item.trim()).filter(Boolean);
+  return fallback;
+}
+
+function settingsToPayload(value: UserSettings) {
+  return {
+    ...value,
+    autoSkipSeconds: Number(value.autoSkipSeconds),
+    notificationDuration: Number(value.autoSkipSeconds),
+    notificationFontSize: Number(value.notificationFontSize),
+  };
+}
+
+function isNotificationSoundType(value: unknown): value is NotificationSoundType {
+  return value === 'default' || value === 'beep' || value === 'silent' || value === 'custom';
+}
+
+function getNotificationSoundLabel(value: NotificationSoundType) {
+  const labels: Record<NotificationSoundType, string> = {
+    beep: 'Bíp',
+    custom: 'File riêng',
+    default: 'Mặc định',
+    silent: 'Tắt âm',
+  };
+  return labels[value];
+}
+
+function detectInstallPlatform(): InstallPlatform {
+  if (typeof navigator === 'undefined') return 'other';
+  const ua = navigator.userAgent.toLowerCase();
+  const isIos =
+    /iphone|ipad|ipod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIos) return 'ios';
+  if (/android/.test(ua)) return 'android';
+  return 'other';
+}
+
+function isStandaloneMode() {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const navigatorWithStandalone = navigator as Navigator & {standalone?: boolean};
+  return Boolean(
+    navigatorWithStandalone.standalone ||
+      window.matchMedia('(display-mode: standalone)').matches,
   );
 }
 

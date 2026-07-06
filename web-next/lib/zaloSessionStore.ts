@@ -53,6 +53,7 @@ export type ZaloMessage = {
   createdAt: number;
   id: string;
   msgType: string;
+  quoteData?: Record<string, unknown>;
   senderId: string;
   senderName: string;
   text: string;
@@ -281,6 +282,30 @@ export function getZaloMessages(authHeader: string | null) {
   return {messages: session.messages};
 }
 
+export async function sendZaloReply(
+  authHeader: string | null,
+  payload: {
+    conversationId?: string;
+    quoteData?: Record<string, unknown>;
+    text?: string;
+  },
+) {
+  const session = sessions.get(getSessionKey(authHeader));
+  if (!session?.api || session.status !== 'logged_in') {
+    throw new Error('Chưa đăng nhập Zalo.');
+  }
+  const text = String(payload.text || '').trim();
+  const conversationId = String(payload.conversationId || '').trim();
+  if (!text) throw new Error('Nội dung trả lời đang trống.');
+  if (!conversationId) throw new Error('Thiếu ID nhóm để trả lời.');
+
+  const messagePayload = payload.quoteData?.msgId
+    ? {msg: text, quote: payload.quoteData}
+    : text;
+  const result = await session.api.sendMessage(messagePayload, conversationId, ThreadType.Group);
+  return {conversationId, result, sent: true};
+}
+
 export function updateZaloGroupWatching(
   authHeader: string | null,
   groupId: string,
@@ -377,6 +402,7 @@ function normalizeZaloMessage(session: ZaloSession, message: any): ZaloMessage {
     createdAt: Number(data.ts || data.tsMsg || Date.now()),
     id: String(data.msgId || data.cliMsgId || data.msgId2 || `${threadId}-${Date.now()}`),
     msgType,
+    quoteData: data.quote || data.quoteData,
     senderId: String(data.uidFrom || ''),
     senderName: data.dName || data.srcName || '',
     text,
