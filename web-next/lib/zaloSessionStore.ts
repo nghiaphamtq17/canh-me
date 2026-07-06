@@ -286,6 +286,7 @@ export async function sendZaloReply(
   authHeader: string | null,
   payload: {
     conversationId?: string;
+    messageId?: string;
     quoteData?: Record<string, unknown>;
     text?: string;
   },
@@ -299,11 +300,15 @@ export async function sendZaloReply(
   if (!text) throw new Error('Nội dung trả lời đang trống.');
   if (!conversationId) throw new Error('Thiếu ID nhóm để trả lời.');
 
-  const messagePayload = payload.quoteData?.msgId
-    ? {msg: text, quote: payload.quoteData}
+  const sourceMessage = payload.messageId
+    ? session.messages.find((message) => message.id === payload.messageId)
+    : undefined;
+  const quoteData = payload.quoteData?.msgId ? payload.quoteData : sourceMessage?.quoteData;
+  const messagePayload = quoteData?.msgId
+    ? {msg: text, quote: quoteData}
     : text;
   const result = await session.api.sendMessage(messagePayload, conversationId, ThreadType.Group);
-  return {conversationId, result, sent: true};
+  return {conversationId, quoted: Boolean(quoteData?.msgId), result, sent: true};
 }
 
 export function updateZaloGroupWatching(
@@ -390,6 +395,19 @@ function parseContentText(content: unknown, msgType = '') {
   return JSON.stringify(content);
 }
 
+function buildQuoteData(data: Record<string, any>, msgType: string) {
+  return {
+    cliMsgId: data.cliMsgId,
+    content: data.content,
+    msgId: data.msgId,
+    msgType,
+    propertyExt: data.propertyExt,
+    ts: data.ts,
+    ttl: data.ttl,
+    uidFrom: data.uidFrom,
+  };
+}
+
 function normalizeZaloMessage(session: ZaloSession, message: any): ZaloMessage {
   const data = message?.data || message || {};
   const threadId = String(message?.threadId || data.idTo || data.uidFrom || '');
@@ -402,7 +420,7 @@ function normalizeZaloMessage(session: ZaloSession, message: any): ZaloMessage {
     createdAt: Number(data.ts || data.tsMsg || Date.now()),
     id: String(data.msgId || data.cliMsgId || data.msgId2 || `${threadId}-${Date.now()}`),
     msgType,
-    quoteData: data.quote || data.quoteData,
+    quoteData: data.quote || data.quoteData || buildQuoteData(data, msgType),
     senderId: String(data.uidFrom || ''),
     senderName: data.dName || data.srcName || '',
     text,

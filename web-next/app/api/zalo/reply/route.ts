@@ -10,6 +10,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       await sendZaloReply(request.headers.get('authorization'), {
         conversationId: body.conversationId,
+        messageId: body.messageId,
         quoteData: body.quoteData,
         text: body.text,
       }),

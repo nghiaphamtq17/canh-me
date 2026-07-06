@@ -210,7 +210,7 @@ export function MobilePwaApp() {
     setApiBaseUrl((localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
     const savedToken = localStorage.getItem(TOKEN_KEY) || '';
     setTokenState(savedToken);
-    setLinked(localStorage.getItem(LINKED_KEY) === 'true');
+    setLinked(false);
     setInstallDismissed(localStorage.getItem(INSTALL_HINT_DISMISSED_KEY) === 'true');
     setInstallPlatform(detectInstallPlatform());
     setInstallStandalone(isStandaloneMode());
@@ -336,6 +336,8 @@ export function MobilePwaApp() {
       return;
     }
     setLinkedState(false);
+    setGroups([]);
+    setMessages([]);
     if (status === 'creating_qr') setLinkStatus('Đang tạo mã QR Zalo...');
     else if (status === 'qr_generated') setLinkStatus('Quét QR bằng Zalo để liên kết.');
     else if (status === 'scanned') {
@@ -508,14 +510,14 @@ export function MobilePwaApp() {
   }
 
   function startLinkFlow() {
-    setLoadingText('Đang tạo QR Zalo...');
+    setZaloStatus('creating_qr');
+    setLinkStatus('Đang tạo mã QR Zalo...');
     zaloFetch('/api/zalo/start', {method: 'POST'})
       .then((data) => {
         applyZaloLinkState(data);
         notify('Đã gửi yêu cầu tạo QR Zalo.');
       })
       .catch((error) => notify(error instanceof Error ? error.message : 'Không lấy được QR.'))
-      .finally(() => setLoadingText(''));
   }
 
   async function refreshZaloData() {
@@ -583,18 +585,20 @@ export function MobilePwaApp() {
       setPendingReplyIds((current) => new Set(current).add(message.id));
       notify('Đang xác nhận...');
       try {
-        await Promise.all([
-          consumeUsage(message.id),
-          saveRideHistory(message),
-          zaloFetch('/api/zalo/reply', {
-            method: 'POST',
-            body: JSON.stringify({
-              conversationId: message.conversationId,
-              quoteData: message.quoteData,
-              text: settings.replyTemplate,
-            }),
+        const status = await zaloFetch('/api/zalo/status');
+        if (!status.linked && status.status !== 'logged_in') {
+          throw new Error('Chưa đăng nhập Zalo.');
+        }
+        await zaloFetch('/api/zalo/reply', {
+          method: 'POST',
+          body: JSON.stringify({
+            conversationId: message.conversationId,
+            messageId: message.id,
+            quoteData: message.quoteData,
+            text: settings.replyTemplate,
           }),
-        ]);
+        });
+        await Promise.all([consumeUsage(message.id), saveRideHistory(message)]);
         setPendingReplyIds((current) => {
           const next = new Set(current);
           next.delete(message.id);
@@ -613,7 +617,16 @@ export function MobilePwaApp() {
           return next;
         });
         scheduleAutoSkip(message);
-        notify(error instanceof Error ? error.message : 'Không xác nhận được tin.');
+        const messageText = error instanceof Error ? error.message : 'Không xác nhận được tin.';
+        if (messageText.toLowerCase().includes('chưa đăng nhập zalo')) {
+          setLinkedState(false);
+          setZaloStatus('idle');
+          setGroups([]);
+          setMessages([]);
+          setActiveTab('watch');
+          setLinkStatus('Phiên Zalo đã mất. Vui lòng liên kết lại để xác nhận tin.');
+        }
+        notify(messageText);
       }
       return;
     }
@@ -1119,15 +1132,19 @@ function LinkAccountCard({
 }) {
   const hasQr = Boolean(qrImage || qrCode);
   const busy = zaloStatus === 'creating_qr' || zaloStatus === 'scanned' || zaloStatus === 'finalizing';
+  const waitingForQr = busy && !hasQr;
   return (
     <section className="link-card">
       <h2>Liên kết tài khoản để tiếp tục</h2>
       <p>Kết nối tài khoản để có thể phản hồi tin một cách nhanh và hiệu quả nhất.</p>
-      {hasQr ? (
+      {waitingForQr ? (
+        <ZaloLoginSkeleton status={zaloStatus} />
+      ) : hasQr ? (
         <>
           <div className="zalo-qr-box">
             {qrImage ? <img src={qrImage} alt="QR đăng nhập Zalo" /> : <span>Đang chờ ảnh QR...</span>}
           </div>
+          {busy && <ZaloLoginSkeleton compact status={zaloStatus} />}
           <button className="secondary-button" type="button" disabled={busy} onClick={onStartLink}>
             {zaloStatus === 'scanned' || zaloStatus === 'finalizing' ? 'Đang hoàn tất...' : busy ? 'Đang xử lý...' : 'Tải lại QR'}
           </button>
@@ -1139,6 +1156,26 @@ function LinkAccountCard({
       )}
       <span className="link-status">{linkStatus}</span>
     </section>
+  );
+}
+
+function ZaloLoginSkeleton({compact = false, status}: {compact?: boolean; status: string}) {
+  const label =
+    status === 'scanned'
+      ? 'Đã quét QR, đang chờ xác nhận trên Zalo...'
+      : status === 'finalizing'
+        ? 'Đang hoàn tất đăng nhập Zalo...'
+        : 'Đang tạo mã QR đăng nhập Zalo...';
+  return (
+    <div className={`zalo-login-skeleton ${compact ? 'compact' : ''}`}>
+      {!compact && <div className="skeleton-qr" />}
+      <div className="skeleton-lines">
+        <span />
+        <span />
+        <span />
+      </div>
+      <strong>{label}</strong>
+    </div>
   );
 }
 
