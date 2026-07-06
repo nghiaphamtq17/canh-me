@@ -9,6 +9,7 @@ type ZaloSessionStatus =
   | 'creating_qr'
   | 'qr_generated'
   | 'scanned'
+  | 'finalizing'
   | 'logged_in'
   | 'expired'
   | 'declined'
@@ -132,6 +133,7 @@ async function runLoginQr(session: ZaloSession, key: string) {
         }
 
         if (event.type === LoginQRCallbackEventType.GotLoginInfo) {
+          current.status = 'finalizing';
           current.credentials = {
             cookie: event.data?.cookie || [],
             imei: event.data?.imei || '',

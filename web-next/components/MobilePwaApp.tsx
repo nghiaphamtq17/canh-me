@@ -156,10 +156,10 @@ export function MobilePwaApp() {
 
   useEffect(() => {
     if (!canUseApp || linked) return;
-    if (!['creating_qr', 'qr_generated', 'scanned'].includes(zaloStatus)) return;
+    if (!['creating_qr', 'qr_generated', 'scanned', 'finalizing'].includes(zaloStatus)) return;
     const timer = window.setInterval(() => {
       pollZaloStatus().catch((error) => notify(error.message));
-    }, 1800);
+    }, zaloStatus === 'scanned' || zaloStatus === 'finalizing' ? 650 : 1000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canUseApp, linked, zaloStatus, token]);
@@ -206,6 +206,8 @@ export function MobilePwaApp() {
           ? `Đã quét QR bởi ${data.displayName}. Hãy xác nhận trên Zalo.`
           : 'Đã quét QR. Hãy xác nhận đăng nhập trên Zalo.',
       );
+    } else if (status === 'finalizing') {
+      setLinkStatus('Đã nhận xác nhận. Đang hoàn tất đăng nhập Zalo...');
     } else if (status === 'expired') setLinkStatus('QR đã hết hạn. Bấm liên kết để lấy mã mới.');
     else if (status === 'declined') setLinkStatus('Bạn đã từ chối đăng nhập trên Zalo.');
     else if (status === 'error') setLinkStatus(data.error || 'Không tạo được QR Zalo.');
@@ -332,6 +334,9 @@ export function MobilePwaApp() {
     zaloFetch('/api/zalo/start', {method: 'POST'})
       .then((data) => {
         applyZaloLinkState(data);
+        window.setTimeout(() => {
+          pollZaloStatus().catch((error) => notify(error.message));
+        }, 350);
         notify('Đã gửi yêu cầu tạo QR Zalo.');
       })
       .catch((error) => notify(error instanceof Error ? error.message : 'Không lấy được QR.'))
@@ -638,7 +643,7 @@ function LinkAccountCard({
   onStartLink: () => void;
 }) {
   const hasQr = Boolean(qrImage || qrCode);
-  const busy = zaloStatus === 'creating_qr' || zaloStatus === 'scanned';
+  const busy = zaloStatus === 'creating_qr' || zaloStatus === 'scanned' || zaloStatus === 'finalizing';
   return (
     <section className="link-card">
       <h2>Liên kết tài khoản để tiếp tục</h2>
@@ -649,7 +654,7 @@ function LinkAccountCard({
             {qrImage ? <img src={qrImage} alt="QR đăng nhập Zalo" /> : <span>Đang chờ ảnh QR...</span>}
           </div>
           <button className="secondary-button" type="button" disabled={busy} onClick={onStartLink}>
-            {busy ? 'Đang xử lý...' : 'Tải lại QR'}
+            {zaloStatus === 'scanned' || zaloStatus === 'finalizing' ? 'Đang hoàn tất...' : busy ? 'Đang xử lý...' : 'Tải lại QR'}
           </button>
         </>
       ) : (
