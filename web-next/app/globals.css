@@ -1784,6 +1784,44 @@ main::-webkit-scrollbar {
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.34);
 }
 
+.message-list {
+  gap: 6px;
+}
+
+.message-list .message-row {
+  min-height: 54px;
+  padding: 8px 9px;
+  border-radius: 8px;
+  gap: 8px;
+  box-shadow: none;
+}
+
+.message-list .avatar {
+  flex-basis: 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.message-list .row-main h3 {
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.message-list .row-main p {
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.message-list .toggle-pill {
+  max-width: 74px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);

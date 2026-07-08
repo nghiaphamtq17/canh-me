@@ -68,6 +68,7 @@ type ZaloGroup = {
   isWatching: boolean;
   memberCount: number;
   title: string;
+  zaloAccountId?: string;
 };
 
 type StoredZaloGroup = ZaloGroup & {
@@ -648,13 +649,15 @@ export function MobilePwaApp() {
   }
 
   async function toggleGroupWatching(groupId: string, isWatching: boolean) {
+    const previousGroups = groups;
+    const optimisticGroups = groups.map((group) =>
+      group.id === groupId ? {...group, isWatching} : group,
+    );
+    setGroups(optimisticGroups);
+
     if (!linked) {
-      const nextGroups = groups.map((group) =>
-        group.id === groupId ? {...group, isWatching} : group,
-      );
-      setGroups(nextGroups);
       await persistStoredGroupWatching(groupId, isWatching).catch((error) => {
-        setGroups(groups);
+        setGroups(previousGroups);
         notify(error instanceof Error ? error.message : 'Không lưu được nhóm.');
       });
       return;
@@ -663,15 +666,20 @@ export function MobilePwaApp() {
       method: 'PATCH',
       body: JSON.stringify({groupId, isWatching}),
     })) as unknown as {groups?: ZaloGroup[]};
-    const nextGroups = Array.isArray(data.groups) ? data.groups : [];
+    const sessionGroups = Array.isArray(data.groups) && data.groups.length ? data.groups : optimisticGroups;
+    const nextGroups = sessionGroups.map((group) =>
+      group.id === groupId ? {...group, isWatching} : group,
+    );
     setGroups(nextGroups);
     syncZaloGroupsToBackend(nextGroups, zaloAccountRef.current).catch(() => undefined);
   }
 
   async function persistStoredGroupWatching(groupId: string, isWatching: boolean) {
     const account = zaloAccountRef.current;
-    if (!token || !account.id || account.id === 'default') return;
-    const query = new URLSearchParams({zaloAccountId: account.id}).toString();
+    const groupAccountId =
+      groups.find((group) => group.id === groupId)?.zaloAccountId || account.id;
+    if (!token || !groupAccountId || groupAccountId === 'default') return;
+    const query = new URLSearchParams({zaloAccountId: groupAccountId}).toString();
     await apiFetch(`/zalo-groups/${encodeURIComponent(groupId)}?${query}`, {
       method: 'PATCH',
       body: JSON.stringify({isWatching}),
@@ -718,6 +726,7 @@ export function MobilePwaApp() {
       isWatching: Boolean(group.isWatching),
       memberCount: Number(group.memberCount || 0),
       title: group.title || group.zaloGroupId || group.id,
+      zaloAccountId: group.zaloAccountId,
     }));
   }
 
@@ -1468,7 +1477,7 @@ function MessagesScreen({
           )
         ) : (
           visibleGroups.length ? (
-            <div className="feed-list">
+            <div className="feed-list message-list">
               {visibleGroups.map((group) => (
               <article className="message-row" key={group.id}>
                 <div className="avatar">{group.title.slice(0, 1) || 'Z'}</div>
