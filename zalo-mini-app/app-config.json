@@ -1,0 +1,20 @@
+{
+  "app": {
+    "title": "Canh Me",
+    "headerTitle": "Canh Me",
+    "textColor": "black",
+    "statusBarColor": "#0f172a",
+    "actionBarHidden": false,
+    "hideAndroidBottomNavigationBar": false
+  },
+  "listCSS": [],
+  "listSyncJS": [],
+  "listAsyncJS": [],
+  "pages": [
+    "index"
+  ],
+  "template": {
+    "name": "canh-me-zalo-mini-app",
+    "version": "1.0.0"
+  }
+}

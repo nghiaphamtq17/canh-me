@@ -1,0 +1,22 @@
+{
+  "name": "canh-me-zalo-mini-app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "zmp start",
+    "build": "zmp build",
+    "deploy": "zmp deploy"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^6.0.7",
+    "zmp-sdk": "^2.46.0",
+    "zmp-ui": "^1.10.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "zmp-cli": "^3.6.0"
+  }
+}

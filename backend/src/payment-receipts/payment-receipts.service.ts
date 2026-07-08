@@ -15,6 +15,8 @@ export type CreatePaymentReceiptInput = {
   note?: string;
 };
 
+type ReceiptUser = Pick<User, 'phone' | 'fullName'> & {_id?: unknown};
+
 @Injectable()
 export class PaymentReceiptsService {
   constructor(
@@ -28,28 +30,40 @@ export class PaymentReceiptsService {
 
   async create(userId: string, input: CreatePaymentReceiptInput) {
     if (!Types.ObjectId.isValid(userId)) {
-      throw new BadRequestException('Tài khoản không hợp lệ.');
+      throw new BadRequestException('Tai khoan khong hop le.');
+    }
+    const user = await this.userModel.findById(userId).lean().exec();
+    if (!user) throw new NotFoundException('Khong tim thay tai khoan.');
+    return this.createForUser(user, input);
+  }
+
+  async createForPhone(phone: string, input: CreatePaymentReceiptInput) {
+    const normalizedPhone = phone.trim();
+    const user = await this.userModel.findOne({phone: normalizedPhone}).lean().exec();
+    if (!user) throw new NotFoundException('Khong tim thay tai khoan.');
+    return this.createForUser(user, input);
+  }
+
+  private async createForUser(user: ReceiptUser, input: CreatePaymentReceiptInput) {
+    if (!user._id || !Types.ObjectId.isValid(String(user._id))) {
+      throw new BadRequestException('Tai khoan khong hop le.');
     }
     if (!input.planId || !Types.ObjectId.isValid(input.planId)) {
-      throw new BadRequestException('Gói thanh toán không hợp lệ.');
+      throw new BadRequestException('Goi thanh toan khong hop le.');
     }
     const image = String(input.receiptImageDataUrl || '');
     if (!/^data:image\/(png|jpe?g|webp);base64,/i.test(image)) {
-      throw new BadRequestException('Ảnh biên lai không hợp lệ.');
+      throw new BadRequestException('Anh bien lai khong hop le.');
     }
     if (image.length > 6_000_000) {
-      throw new BadRequestException('Ảnh biên lai quá lớn.');
+      throw new BadRequestException('Anh bien lai qua lon.');
     }
 
-    const [user, plan] = await Promise.all([
-      this.userModel.findById(userId).lean().exec(),
-      this.planModel.findById(input.planId).lean().exec(),
-    ]);
-    if (!user) throw new NotFoundException('Không tìm thấy tài khoản.');
-    if (!plan) throw new NotFoundException('Không tìm thấy gói.');
+    const plan = await this.planModel.findById(input.planId).lean().exec();
+    if (!plan) throw new NotFoundException('Khong tim thay goi.');
 
     const receipt = await this.receiptModel.create({
-      userId: new Types.ObjectId(userId),
+      userId: new Types.ObjectId(String(user._id)),
       userPhone: user.phone,
       userFullName: user.fullName,
       planId: String(plan._id),
