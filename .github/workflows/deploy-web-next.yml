@@ -82,7 +82,11 @@ jobs:
             cd "$APP_DIR"
 
             mkdir -p deploy/web-next
-            printf '%s\n' "$WEB_NEXT_ENV" > deploy/web-next/.env
+            if printf '%s' "$WEB_NEXT_ENV" | grep -q '='; then
+              printf '%s\n' "$WEB_NEXT_ENV" > deploy/web-next/.env
+            else
+              printf 'NEXT_PUBLIC_API_BASE_URL=%s\n' "$WEB_NEXT_ENV" > deploy/web-next/.env
+            fi
 
             docker compose -f deploy/web-next/docker-compose.yml --env-file deploy/web-next/.env up -d --build
 
