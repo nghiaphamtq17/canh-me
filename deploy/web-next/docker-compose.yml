@@ -1,0 +1,15 @@
+services:
+  web-next:
+    build:
+      context: ../../web-next
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://canh-me.vercel.app}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 5175
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://canh-me.vercel.app}
+    ports:
+      - "5175:5175"

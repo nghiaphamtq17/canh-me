@@ -1,0 +1,102 @@
+name: Deploy web-next
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "web-next/**"
+      - "deploy/web-next/**"
+      - "deploy/nginx/**"
+      - ".github/workflows/deploy-web-next.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-web-next
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web-next
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.24.0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web-next/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Upload web-next files
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: "web-next,deploy/web-next,deploy/nginx"
+          target: "~/canh-me"
+          overwrite: true
+
+      - name: Start web-next on VPS
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          WEB_NEXT_ENV: ${{ secrets.WEB_NEXT_ENV }}
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          envs: WEB_NEXT_ENV
+          script: |
+            set -e
+            APP_DIR="${VPS_APP_DIR:-$HOME/canh-me}"
+
+            if ! command -v docker >/dev/null 2>&1; then
+              echo "Docker is not installed on the VPS."
+              exit 1
+            fi
+
+            cd "$APP_DIR"
+
+            mkdir -p deploy/web-next
+            printf '%s\n' "$WEB_NEXT_ENV" > deploy/web-next/.env
+
+            docker compose -f deploy/web-next/docker-compose.yml --env-file deploy/web-next/.env up -d --build
+
+            if [ -f deploy/nginx/canh-me.conf ]; then
+              if ! command -v nginx >/dev/null 2>&1; then
+                apt-get update
+                DEBIAN_FRONTEND=noninteractive apt-get install -y nginx
+              fi
+              cp deploy/nginx/canh-me.conf /etc/nginx/sites-available/canh-me
+              rm -f /etc/nginx/sites-enabled/default
+              ln -sf /etc/nginx/sites-available/canh-me /etc/nginx/sites-enabled/canh-me
+              nginx -t
+              systemctl enable --now nginx
+              systemctl reload nginx
+            fi
+
+            docker image prune -f

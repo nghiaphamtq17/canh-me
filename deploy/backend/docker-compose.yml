@@ -1,0 +1,33 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.5"]
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - canh-me-backend
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      MONGODB_URI: mongodb://mongo:27017/canh-me
+    ports:
+      - "4000:4000"
+    depends_on:
+      - mongo
+    networks:
+      - canh-me-backend
+
+volumes:
+  mongo-data:
+
+networks:
+  canh-me-backend:

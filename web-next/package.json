@@ -1,6 +1,7 @@
 {
   "name": "canh-me-web-next",
   "version": "1.0.0",
+  "packageManager": "pnpm@10.24.0",
   "private": true,
   "scripts": {
     "dev": "next dev --hostname 0.0.0.0 --port 5175",
@@ -20,5 +21,10 @@
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.2",
     "typescript": "^5.7.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "sharp"
+    ]
   }
 }

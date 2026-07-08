@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import {FormEvent, useEffect, useMemo, useRef, useState} from 'react';
 
-const DEFAULT_API_BASE_URL = 'https://canh-me.vercel.app';
+const DEFAULT_API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL || 'https://canh-me.vercel.app';
 const TOKEN_KEY = 'canh-me-next-token';
 const API_BASE_KEY = 'canh-me-next-api-base';
 const LINKED_KEY = 'canh-me-next-linked';
@@ -972,6 +973,7 @@ export function MobilePwaApp() {
                 <Icon size={24} />
                 {badge > 0 && <span className="nav-badge">{badge}</span>}
               </span>
+              <span className="nav-label">{tab.label}</span>
             </button>
           );
         })}
@@ -1044,6 +1046,13 @@ function AuthGate({
   return (
     <div className="auth-shell">
       <section className="auth-card">
+        <div className="auth-brand">
+          <span className="brand-mark">CM</span>
+          <span>
+            <strong>Canh Me</strong>
+            <small>Lang nghe nhom Zalo</small>
+          </span>
+        </div>
         {showInstallShortcutButton && (
           <button className="auth-install-button" type="button" aria-label="Thêm shortcut vào màn hình" onClick={onOpenInstallHelp}>
             <Smartphone size={21} />
