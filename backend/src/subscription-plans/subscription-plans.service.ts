@@ -6,6 +6,7 @@ import {SubscriptionPlan} from './subscription-plan.schema';
 export type PlanInput = Partial<{
   name: string;
   price: number;
+  iapProductId: string;
   periodLabel: string;
   durationDays: number;
   usageLimit: number;
@@ -164,6 +165,7 @@ export class SubscriptionPlansService {
     return {
       ...input,
       name: input.name?.trim(),
+      iapProductId: input.iapProductId?.trim(),
       periodLabel: input.periodLabel?.trim(),
       features: Array.isArray(input.features)
         ? input.features.map(item => String(item).trim()).filter(Boolean)

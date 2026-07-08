@@ -47,6 +47,7 @@ export type SubscriptionPlan = {
   _id: string;
   name: string;
   price: number;
+  iapProductId?: string;
   periodLabel: string;
   durationDays: number;
   usageLimit: number;
@@ -56,11 +57,6 @@ export type SubscriptionPlan = {
   features: string[];
   isActive: boolean;
   sortOrder: number;
-};
-
-export type PaymentConfig = {
-  qrImageUrl?: string;
-  contactZaloUrl?: string;
 };
 
 export type SubscriptionUsageSummary = {

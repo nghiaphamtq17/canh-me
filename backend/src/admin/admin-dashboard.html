@@ -796,6 +796,7 @@
           <div><label>Tên gói</label><input id="planName" value="${attr(plan.name || '')}" /></div>
           <div><label>Giá</label><input id="planPrice" type="number" value="${plan.price || 0}" /></div>
         </div>
+        <div><label>IAP Product ID</label><input id="planIapProductId" placeholder="vd: canhme.monthly.30" value="${attr(plan.iapProductId || '')}" /></div>
         <div class="row">
           <div><label>Chu kỳ giá</label><input id="planPeriodLabel" value="${attr(plan.periodLabel || 'Tháng')}" /></div>
           <div><label>Số ngày hiệu lực</label><input id="planDurationDays" type="number" value="${plan.durationDays || 30}" /></div>
@@ -1120,6 +1121,7 @@
       const payload = {
         name: $('planName').value.trim(),
         price: Number($('planPrice').value || 0),
+        iapProductId: $('planIapProductId').value.trim(),
         periodLabel: $('planPeriodLabel').value.trim(),
         durationDays: Number($('planDurationDays').value || 30),
         usageLimit: Number($('planUsageLimit').value || 0),

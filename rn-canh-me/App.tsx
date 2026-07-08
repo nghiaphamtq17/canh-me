@@ -7,8 +7,6 @@ import React, {
 } from 'react';
 import {
   FlatList,
-  Image,
-  Linking,
   Modal,
   NativeEventEmitter,
   NativeModules,
@@ -22,7 +20,7 @@ import {
   View,
 } from 'react-native';
 import nodejs from 'nodejs-mobile-react-native';
-import { launchImageLibrary } from 'react-native-image-picker';
+import type {Purchase} from 'react-native-iap';
 import { API_BASE_URL, API_BASE_URLS } from './src/apiConfig';
 import { QR_EXPIRES_IN_SECONDS } from './src/constants';
 import { TabButton } from './src/components/AppNavigation';
@@ -47,13 +45,22 @@ import type {
   AuthUser,
   MessagesSubTab,
   NotificationSoundType,
-  PaymentConfig,
   SubscriptionPlan,
   SubscriptionUsageSummary,
   Tab,
   ZaloGroup,
   ZaloMessage,
 } from './src/domain/types';
+import {
+  disconnectIap,
+  finishIapPurchase,
+  getIapDisplayPrice,
+  listenForIapPurchases,
+  loadIapProducts,
+  restoreIapPurchases,
+  startIapPurchase,
+  type IapProductMap,
+} from './src/services/iap';
 
 type RideHistoryPage = {
   items: ZaloMessage[];
@@ -248,16 +255,16 @@ function App() {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [plansLoading, setPlansLoading] = useState(false);
   const [plansError, setPlansError] = useState('');
-  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
+  const [iapProducts, setIapProducts] = useState<IapProductMap>({});
+  const [iapStatus, setIapStatus] = useState('');
+  const [iapLoading, setIapLoading] = useState(false);
   const [usageSummary, setUsageSummary] =
     useState<SubscriptionUsageSummary | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState('');
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [paymentModalVisible, setPaymentModalVisible] = useState(false);
-  const [paymentConfirmed, setPaymentConfirmed] = useState(false);
-  const [paymentReceiptName, setPaymentReceiptName] = useState('');
-  const [paymentReceiptUploading, setPaymentReceiptUploading] = useState(false);
+  const [pendingIapPlanId, setPendingIapPlanId] = useState('');
   const [tab, setTab] = useState<Tab>('watch');
   const [engineReady, setEngineReady] = useState(false);
   const [qrCode, setQrCode] = useState<string | null>(null);
@@ -330,6 +337,7 @@ function App() {
   const settingsSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const pendingIapPlanIdRef = useRef('');
   const canUseApp = Boolean(
     authSession && canListenForMessages(authSession.user),
   );
@@ -492,8 +500,26 @@ function App() {
   }, [authSession]);
 
   useEffect(() => {
-    setPaymentConfirmed(false);
+    setIapStatus('');
   }, [selectedPlanId]);
+
+  useEffect(() => {
+    pendingIapPlanIdRef.current = pendingIapPlanId;
+  }, [pendingIapPlanId]);
+
+  useEffect(() => {
+    const stopListening = listenForIapPurchases(handleIapPurchaseUpdate, error => {
+      setIapLoading(false);
+      setPendingIapPlanId('');
+      setIapStatus(error.message || 'Không hoàn tất được giao dịch IAP.');
+    });
+    return () => {
+      stopListening();
+      disconnectIap().catch(() => undefined);
+    };
+    // IAP listeners should be attached once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!storageLoaded) return;
@@ -825,8 +851,7 @@ function App() {
   const selectPlanForPayment = useCallback((planId: string) => {
     setSelectedPlanId(planId);
     setPaymentModalVisible(true);
-    setPaymentConfirmed(false);
-    setPaymentReceiptName('');
+    setIapStatus('');
   }, []);
 
   const notificationMessages = useMemo(
@@ -1170,7 +1195,6 @@ function App() {
     setPlansError('');
     try {
       let plansData: SubscriptionPlan[] | null = null;
-      let successfulBaseUrl = API_BASE_URL;
       let lastError: unknown = null;
       for (const baseUrl of API_BASE_URLS) {
         try {
@@ -1180,7 +1204,6 @@ function App() {
             throw new Error(data?.message || 'Không tải được bảng giá.');
           }
           plansData = data as SubscriptionPlan[];
-          successfulBaseUrl = baseUrl;
           break;
         } catch (error) {
           lastError = error;
@@ -1192,14 +1215,23 @@ function App() {
           : new Error('Không tải được bảng giá.');
       }
       setPlans(plansData);
-      try {
-        const paymentResponse = await fetch(`${successfulBaseUrl}/payment-config`);
-        const paymentData = await paymentResponse.json();
-        setPaymentConfig(
-          paymentResponse.ok ? (paymentData as PaymentConfig) : null,
-        );
-      } catch {
-        setPaymentConfig(null);
+      const productIds = plansData
+        .map(plan => plan.iapProductId || '')
+        .filter(Boolean);
+      if (productIds.length) {
+        try {
+          setIapProducts(await loadIapProducts(productIds));
+          setIapStatus('');
+        } catch (error) {
+          setIapProducts({});
+          setIapStatus(
+            String(
+              error instanceof Error
+                ? error.message
+                : 'Không tải được sản phẩm IAP.',
+            ),
+          );
+        }
       }
     } catch (error) {
       setPlansError(String(error instanceof Error ? error.message : error));
@@ -1271,36 +1303,44 @@ function App() {
     }`;
   }
 
-  function openFastUpgradeContact() {
-    const url = paymentConfig?.contactZaloUrl || 'https://zalo.me/';
-    Linking.openURL(url).catch(() => {
-      setAuthStatus('Không mở được link Zalo hỗ trợ.');
-    });
-  }
-
-  async function uploadPaymentReceipt(plan: SubscriptionPlan) {
+  async function purchasePlanWithIap(plan: SubscriptionPlan) {
     if (!authSession) {
-      setAuthStatus('Bạn cần đăng nhập để gửi ảnh biên lai.');
+      setIapStatus('Bạn cần đăng nhập để mua gói.');
+      return;
+    }
+    if (!plan.iapProductId) {
+      setIapStatus('Gói này chưa cấu hình IAP Product ID.');
+      return;
+    }
+    if (!iapProducts[plan.iapProductId]) {
+      setIapStatus('Store chưa trả sản phẩm này. Kiểm tra Product ID trên App Store/Google Play.');
       return;
     }
     try {
-      const pickerResult = await launchImageLibrary({
-        mediaType: 'photo',
-        includeBase64: true,
-        quality: 0.7,
-        maxWidth: 1600,
-        maxHeight: 1600,
-      });
-      if (pickerResult.didCancel) return;
-      const asset = pickerResult.assets?.[0];
-      if (!asset?.base64) {
-        setAuthStatus('Không đọc được ảnh biên lai.');
-        return;
-      }
-      const mimeType = asset.type || 'image/jpeg';
-      setPaymentReceiptUploading(true);
-      setAuthStatus('Đang gửi ảnh biên lai...');
-      const response = await fetch(`${API_BASE_URL}/payment-receipts`, {
+      setIapLoading(true);
+      setPendingIapPlanId(plan._id);
+      setIapStatus('Đang mở thanh toán qua store...');
+      await startIapPurchase(plan.iapProductId, authSession.user.id || authSession.user.phone);
+    } catch (error) {
+      setPendingIapPlanId('');
+      setIapLoading(false);
+      setIapStatus(String(error instanceof Error ? error.message : error));
+    }
+  }
+
+  async function handleIapPurchaseUpdate(purchase: Purchase) {
+    const plan =
+      plans.find(item => item.iapProductId === purchase.productId) ||
+      plans.find(item => item._id === pendingIapPlanIdRef.current);
+    if (!authSession || !plan) {
+      setIapStatus('Không tìm thấy gói tương ứng với giao dịch IAP.');
+      setIapLoading(false);
+      return;
+    }
+    try {
+      setIapLoading(true);
+      setIapStatus('Đang xác thực giao dịch...');
+      const response = await fetch(`${API_BASE_URL}/iap-purchases/verify`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${authSession.accessToken}`,
@@ -1308,21 +1348,66 @@ function App() {
         },
         body: JSON.stringify({
           planId: plan._id,
-          receiptImageDataUrl: `data:${mimeType};base64,${asset.base64}`,
-          note: `Gói: ${plan.name}; SĐT: ${authSession.user.phone}`,
+          productId: purchase.productId,
+          platform: purchase.platform === 'android' ? 'android' : 'ios',
+          transactionId:
+            purchase.transactionId ||
+            purchase.id ||
+            purchase.purchaseToken ||
+            '',
+          purchaseToken: purchase.purchaseToken || '',
+          rawPurchase: purchase,
         }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data?.message || 'Không gửi được ảnh biên lai.');
+        throw new Error(data?.message || 'Không xác thực được giao dịch.');
       }
-      setPaymentReceiptName(asset.fileName || 'Ảnh biên lai đã tải lên');
-      setPaymentConfirmed(true);
-      setAuthStatus('Đã gửi ảnh biên lai. Admin sẽ kiểm tra và nâng cấp.');
+      await finishIapPurchase(purchase, true);
+      if (data?.user) {
+        setAuthSession(current =>
+          current
+            ? {...current, user: data.user as AuthUser}
+            : current,
+        );
+      } else {
+        await refreshAuthUser(authSession.accessToken);
+      }
+      await loadUsageSummary();
+      setPaymentModalVisible(false);
+      setIapStatus('Mua gói thành công.');
+      setAuthStatus('Mua gói thành công.');
     } catch (error) {
-      setAuthStatus(String(error instanceof Error ? error.message : error));
+      setIapStatus(String(error instanceof Error ? error.message : error));
     } finally {
-      setPaymentReceiptUploading(false);
+      setIapLoading(false);
+      setPendingIapPlanId('');
+    }
+  }
+
+  async function restorePurchases() {
+    if (!authSession) {
+      setIapStatus('Bạn cần đăng nhập để khôi phục mua hàng.');
+      return;
+    }
+    try {
+      setIapLoading(true);
+      setIapStatus('Đang tìm giao dịch cần khôi phục...');
+      const purchases = await restoreIapPurchases();
+      const matched = purchases.filter(purchase =>
+        plans.some(plan => plan.iapProductId === purchase.productId),
+      );
+      if (!matched.length) {
+        setIapStatus('Không tìm thấy giao dịch IAP nào cần khôi phục.');
+        return;
+      }
+      for (const purchase of matched) {
+        await handleIapPurchaseUpdate(purchase);
+      }
+    } catch (error) {
+      setIapStatus(String(error instanceof Error ? error.message : error));
+    } finally {
+      setIapLoading(false);
     }
   }
 
@@ -1551,17 +1636,17 @@ function App() {
         plansError={plansError}
         selectedPlanId={selectedPlanId}
         paymentModalVisible={paymentModalVisible}
-        paymentConfirmed={paymentConfirmed}
-        paymentReceiptName={paymentReceiptName}
-        paymentReceiptUploading={paymentReceiptUploading}
-        paymentConfig={paymentConfig}
+        iapProducts={iapProducts}
+        iapLoading={iapLoading}
+        iapStatus={iapStatus}
+        pendingIapPlanId={pendingIapPlanId}
         status={authStatus}
         formatPrice={formatPrice}
         onSelectPlan={selectPlanForPayment}
         onClosePayment={() => setPaymentModalVisible(false)}
         onRefreshPlans={loadSubscriptionPlans}
-        onUploadReceipt={uploadPaymentReceipt}
-        onContactZalo={openFastUpgradeContact}
+        onPurchasePlan={purchasePlanWithIap}
+        onRestorePurchases={restorePurchases}
         onLogout={logout}
       />
     );
@@ -2089,17 +2174,17 @@ function App() {
             error={plansError}
             selectedPlanId={selectedPlanId}
             paymentModalVisible={paymentModalVisible}
-            paymentConfirmed={paymentConfirmed}
-            paymentReceiptName={paymentReceiptName}
-            paymentReceiptUploading={paymentReceiptUploading}
-            paymentConfig={paymentConfig}
+            iapProducts={iapProducts}
+            iapLoading={iapLoading}
+            iapStatus={iapStatus}
+            pendingIapPlanId={pendingIapPlanId}
             userPhone={activeSession.user.phone}
             formatPrice={formatPrice}
             onSelectPlan={selectPlanForPayment}
             onClosePayment={() => setPaymentModalVisible(false)}
             onRefresh={loadSubscriptionPlans}
-            onUploadReceipt={uploadPaymentReceipt}
-            onContactZalo={openFastUpgradeContact}
+            onPurchasePlan={purchasePlanWithIap}
+            onRestorePurchases={restorePurchases}
           />
           {authStatus ? <Text style={styles.authStatus}>{authStatus}</Text> : null}
           {linked ? (
@@ -2196,17 +2281,17 @@ function UpgradeExpiredScreen({
   plansError,
   selectedPlanId,
   paymentModalVisible,
-  paymentConfirmed,
-  paymentReceiptName,
-  paymentReceiptUploading,
-  paymentConfig,
+  iapProducts,
+  iapLoading,
+  iapStatus,
+  pendingIapPlanId,
   status,
   formatPrice,
   onSelectPlan,
   onClosePayment,
   onRefreshPlans,
-  onUploadReceipt,
-  onContactZalo,
+  onPurchasePlan,
+  onRestorePurchases,
   onLogout,
 }: {
   user: AuthUser;
@@ -2215,17 +2300,17 @@ function UpgradeExpiredScreen({
   plansError: string;
   selectedPlanId: string;
   paymentModalVisible: boolean;
-  paymentConfirmed: boolean;
-  paymentReceiptName: string;
-  paymentReceiptUploading: boolean;
-  paymentConfig: PaymentConfig | null;
+  iapProducts: IapProductMap;
+  iapLoading: boolean;
+  iapStatus: string;
+  pendingIapPlanId: string;
   status: string;
   formatPrice: (value: number, periodLabel?: string) => string;
   onSelectPlan: (planId: string) => void;
   onClosePayment: () => void;
   onRefreshPlans: () => void;
-  onUploadReceipt: (plan: SubscriptionPlan) => void;
-  onContactZalo: () => void;
+  onPurchasePlan: (plan: SubscriptionPlan) => void;
+  onRestorePurchases: () => void;
   onLogout: () => void;
 }) {
   return (
@@ -2252,17 +2337,17 @@ function UpgradeExpiredScreen({
           error={plansError}
           selectedPlanId={selectedPlanId}
           paymentModalVisible={paymentModalVisible}
-          paymentConfirmed={paymentConfirmed}
-          paymentReceiptName={paymentReceiptName}
-          paymentReceiptUploading={paymentReceiptUploading}
-          paymentConfig={paymentConfig}
+          iapProducts={iapProducts}
+          iapLoading={iapLoading}
+          iapStatus={iapStatus}
+          pendingIapPlanId={pendingIapPlanId}
           userPhone={user.phone}
           formatPrice={formatPrice}
           onSelectPlan={onSelectPlan}
           onClosePayment={onClosePayment}
           onRefresh={onRefreshPlans}
-          onUploadReceipt={onUploadReceipt}
-          onContactZalo={onContactZalo}
+          onPurchasePlan={onPurchasePlan}
+          onRestorePurchases={onRestorePurchases}
         />
         <Pressable style={styles.dangerButton} onPress={onLogout}>
           <Text style={styles.dangerText}>Đăng xuất</Text>
@@ -2279,41 +2364,41 @@ function PlanPurchaseSection({
   error,
   selectedPlanId,
   paymentModalVisible,
-  paymentConfirmed,
-  paymentReceiptName,
-  paymentReceiptUploading,
-  paymentConfig,
+  iapProducts,
+  iapLoading,
+  iapStatus,
+  pendingIapPlanId,
   userPhone,
   formatPrice,
   onSelectPlan,
   onClosePayment,
   onRefresh,
-  onUploadReceipt,
-  onContactZalo,
+  onPurchasePlan,
+  onRestorePurchases,
 }: {
   plans: SubscriptionPlan[];
   loading: boolean;
   error: string;
   selectedPlanId: string;
   paymentModalVisible: boolean;
-  paymentConfirmed: boolean;
-  paymentReceiptName: string;
-  paymentReceiptUploading: boolean;
-  paymentConfig: PaymentConfig | null;
+  iapProducts: IapProductMap;
+  iapLoading: boolean;
+  iapStatus: string;
+  pendingIapPlanId: string;
   userPhone: string;
   formatPrice: (value: number, periodLabel?: string) => string;
   onSelectPlan: (planId: string) => void;
   onClosePayment: () => void;
   onRefresh: () => void;
-  onUploadReceipt: (plan: SubscriptionPlan) => void;
-  onContactZalo: () => void;
+  onPurchasePlan: (plan: SubscriptionPlan) => void;
+  onRestorePurchases: () => void;
 }) {
   const selectedPlan =
     plans.find(plan => plan._id === selectedPlanId) || null;
-  const transferContent = selectedPlan
-    ? `${selectedPlan.name} - ${userPhone}`
-    : '';
-  const paymentQrSource = normalizeImageSource(paymentConfig?.qrImageUrl || '');
+  const selectedProduct = selectedPlan?.iapProductId
+    ? iapProducts[selectedPlan.iapProductId]
+    : undefined;
+  const selectedStorePrice = getIapDisplayPrice(selectedProduct);
 
   return (
     <View style={styles.planSection}>
@@ -2343,32 +2428,39 @@ function PlanPurchaseSection({
           </Text>
         </View>
       ) : (
-        plans.map(plan => (
-          <View
-            key={plan._id}
-            style={[
-              styles.planCard,
-              selectedPlanId === plan._id && styles.planCardActive,
-            ]}
-          >
-            <Pressable onPress={() => onSelectPlan(plan._id)}>
-              <Text style={styles.planName}>{plan.name}</Text>
-              <Text style={styles.planPrice}>
-                Giá: {formatPrice(plan.price, plan.periodLabel)}
-              </Text>
-              {(plan.features || []).map(feature => (
-                <Text key={feature} style={styles.planFeature}>
-                  ✓ {feature}
+        plans.map(plan => {
+          const storeProduct = plan.iapProductId ? iapProducts[plan.iapProductId] : undefined;
+          return (
+            <View
+              key={plan._id}
+              style={[
+                styles.planCard,
+                selectedPlanId === plan._id && styles.planCardActive,
+              ]}
+            >
+              <Pressable onPress={() => onSelectPlan(plan._id)}>
+                <Text style={styles.planName}>{plan.name}</Text>
+                <Text style={styles.planPrice}>
+                  Giá: {getIapDisplayPrice(storeProduct) || formatPrice(plan.price, plan.periodLabel)}
                 </Text>
-              ))}
-              <View style={styles.selectPlanButton}>
-                <Text style={styles.selectPlanText}>
-                  {selectedPlanId === plan._id ? 'Mở thanh toán' : 'Chọn gói này'}
+                <Text style={styles.iapCardMeta}>
+                  {storeProduct ? 'Đã khớp store' : 'Chưa khớp store'}
+                  {plan.iapProductId ? ` · ${plan.iapProductId}` : ' · thiếu Product ID'}
                 </Text>
-              </View>
-            </Pressable>
-          </View>
-        ))
+                {(plan.features || []).map(feature => (
+                  <Text key={feature} style={styles.planFeature}>
+                    ✓ {feature}
+                  </Text>
+                ))}
+                <View style={styles.selectPlanButton}>
+                  <Text style={styles.selectPlanText}>
+                    {selectedPlanId === plan._id ? 'Mở thanh toán' : 'Chọn gói này'}
+                  </Text>
+                </View>
+              </Pressable>
+            </View>
+          );
+        })
       )}
       <Modal
         transparent
@@ -2381,10 +2473,10 @@ function PlanPurchaseSection({
             <View style={styles.paymentModalHead}>
               <View style={styles.paymentModalTitleWrap}>
                 <Text style={styles.paymentTitle}>
-                  Thanh toán gói {selectedPlan?.name || ''}
+                  Mua gói {selectedPlan?.name || ''}
                 </Text>
                 <Text style={styles.paymentModalSubtitle}>
-                  Chuyển khoản theo QR và gửi ảnh biên lai để admin kiểm tra.
+                  Thanh toán qua App Store hoặc Google Play. App sẽ tự nâng cấp sau khi store xác nhận giao dịch.
                 </Text>
               </View>
               <Pressable style={styles.modalCloseButton} onPress={onClosePayment}>
@@ -2392,75 +2484,67 @@ function PlanPurchaseSection({
               </Pressable>
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
-              {paymentQrSource ? (
-                <Image
-                  source={{ uri: paymentQrSource }}
-                  style={styles.paymentQr}
-                  resizeMode="contain"
-                />
-              ) : (
-                <View style={styles.qrPlaceholder}>
-                  <Text style={styles.qrPlaceholderText}>
-                    Admin chưa cấu hình ảnh QR chuyển khoản dùng chung.
+              <View style={styles.iapInfoBox}>
+                <Text style={styles.transferInfoLabel}>Tài khoản</Text>
+                <Text style={styles.transferInfoValue}>{userPhone}</Text>
+                <Text style={styles.transferInfoLabel}>Product ID</Text>
+                <Text style={styles.iapProductId}>
+                  {selectedPlan?.iapProductId || 'Chưa cấu hình'}
+                </Text>
+                <Text style={styles.transferInfoLabel}>Giá trên store</Text>
+                <Text style={styles.transferInfoValue}>
+                  {selectedStorePrice ||
+                    (selectedPlan
+                      ? formatPrice(selectedPlan.price, selectedPlan.periodLabel)
+                      : '')}
+                </Text>
+                {!selectedProduct ? (
+                  <Text style={styles.transferInfoHint}>
+                    Store chưa trả sản phẩm này. Hãy kiểm tra IAP Product ID trong Admin, App Store Connect và Google Play Console.
                   </Text>
-                </View>
-              )}
-              <View style={styles.transferInfoBox}>
-                <Text style={styles.transferInfoLabel}>Nội dung chuyển khoản</Text>
-                <Text style={styles.transferInfoValue}>{transferContent}</Text>
-                <Text style={styles.transferInfoHint}>
-                  Vui lòng chuyển đúng số tiền, đúng tên gói và SĐT tài khoản.
-                </Text>
+                ) : null}
               </View>
-              {paymentReceiptName ? (
-                <Text style={styles.receiptUploadedText}>
-                  Đã tải: {paymentReceiptName}
-                </Text>
+              {iapStatus ? (
+                <Text style={styles.iapStatusText}>{iapStatus}</Text>
               ) : null}
               {selectedPlan ? (
                 <Pressable
                   style={[
                     styles.primaryButtonWide,
-                    paymentReceiptUploading && styles.disabled,
+                    (iapLoading || !selectedProduct) && styles.disabled,
                   ]}
-                  disabled={paymentReceiptUploading}
-                  onPress={() => onUploadReceipt(selectedPlan)}
+                  disabled={iapLoading || !selectedProduct}
+                  onPress={() => onPurchasePlan(selectedPlan)}
                 >
                   <Text style={styles.primaryText}>
-                    {paymentReceiptUploading
-                      ? 'Đang gửi ảnh...'
-                      : 'Tải ảnh biên lai chuyển khoản'}
+                    {iapLoading && pendingIapPlanId === selectedPlan._id
+                      ? 'Đang xử lý...'
+                      : 'Mua qua store'}
                   </Text>
                 </Pressable>
               ) : null}
-              {paymentConfirmed ? (
-                <Pressable
-                  style={styles.warningButton}
-                  onPress={onContactZalo}
-                >
-                  <Text style={styles.warningText}>
-                    Liên hệ trực tiếp zalo để nâng cấp nhanh hơn
-                  </Text>
-                </Pressable>
-              ) : null}
+              <Pressable
+                style={[styles.secondaryButtonWide, iapLoading && styles.disabled]}
+                disabled={iapLoading}
+                onPress={onRestorePurchases}
+              >
+                <Text style={styles.secondaryButtonText}>Khôi phục mua hàng</Text>
+              </Pressable>
+              <Text style={styles.transferInfoHint}>
+                Nếu store đã trừ tiền nhưng app chưa nâng cấp, bấm Khôi phục mua hàng.
+              </Text>
+              <View style={styles.transferInfoBox}>
+                <Text style={styles.transferInfoLabel}>Lưu ý</Text>
+                <Text style={styles.transferInfoHint}>
+                  Gói mua qua store cần Product ID trùng trên cả Admin và store. Giá hiển thị cuối cùng lấy từ App Store/Google Play.
+                </Text>
+              </View>
             </ScrollView>
           </View>
         </View>
       </Modal>
     </View>
   );
-}
-
-function normalizeImageSource(value: string) {
-  const trimmed = value.trim();
-  if (!trimmed) return '';
-  if (/^(data:image\/|https?:\/\/|file:\/\/|content:\/\/)/i.test(trimmed)) {
-    return trimmed;
-  }
-  if (/^[A-Za-z0-9+/]+={0,2}$/.test(trimmed) && trimmed.length > 120) {
-    return `data:image/png;base64,${trimmed}`;
-  }
-  return '';
 }
 
 const styles = StyleSheet.create({
@@ -2648,6 +2732,17 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
   },
+  secondaryButtonWide: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#3d4350',
+    backgroundColor: '#20242d',
+    paddingVertical: 14,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  secondaryButtonText: { color: '#dce4f2', fontSize: 16, fontWeight: '900' },
   disabled: { opacity: 0.55 },
   primaryText: { color: '#fff', fontWeight: '700', fontSize: 18 },
   dangerButton: {
@@ -3096,6 +3191,14 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   planFeature: { color: '#bfc5d2', fontSize: 14, lineHeight: 22, marginTop: 2 },
+  iapCardMeta: {
+    color: '#8f96a4',
+    fontSize: 12,
+    fontWeight: '800',
+    lineHeight: 18,
+    marginBottom: 10,
+    textAlign: 'center',
+  },
   selectPlanButton: {
     minHeight: 42,
     borderRadius: 10,
@@ -3158,37 +3261,26 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   paymentTitle: { color: '#fff', fontSize: 17, fontWeight: '900', textAlign: 'center' },
-  paymentQr: {
-    width: 220,
-    height: 220,
-    alignSelf: 'center',
-    marginTop: 14,
-    borderRadius: 12,
-    backgroundColor: '#fff',
-  },
-  qrPlaceholder: {
-    minHeight: 130,
-    borderRadius: 12,
-    backgroundColor: '#1b1f2a',
+  iapInfoBox: {
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#303440',
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderColor: '#3d4350',
+    backgroundColor: '#101216',
     padding: 14,
     marginTop: 14,
+    gap: 8,
   },
-  qrPlaceholderText: {
-    color: '#989ba5',
-    fontSize: 14,
-    lineHeight: 20,
-    textAlign: 'center',
-  },
-  paymentHint: {
-    color: '#d7a642',
+  iapProductId: {
+    color: '#39c9e6',
     fontSize: 15,
     fontWeight: '900',
-    textAlign: 'center',
+  },
+  iapStatusText: {
+    color: '#d7a642',
+    fontSize: 14,
+    lineHeight: 20,
     marginTop: 12,
+    textAlign: 'center',
   },
   transferInfoBox: {
     borderRadius: 14,
@@ -3215,13 +3307,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
     marginTop: 8,
-  },
-  receiptUploadedText: {
-    color: '#35c982',
-    fontSize: 14,
-    fontWeight: '900',
-    textAlign: 'center',
-    marginTop: 14,
   },
   settingRow: {
     minHeight: 68,

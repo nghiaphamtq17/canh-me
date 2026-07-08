@@ -11,6 +11,9 @@ export class SubscriptionPlan {
   @Prop({required: true, min: 0})
   price!: number;
 
+  @Prop({default: '', trim: true, index: true})
+  iapProductId!: string;
+
   @Prop({default: 'Tháng', trim: true})
   periodLabel!: string;
 

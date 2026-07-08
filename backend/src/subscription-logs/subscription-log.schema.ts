@@ -7,14 +7,18 @@ export type SubscriptionLogActor = 'system' | 'user' | 'admin';
 export type SubscriptionLogAction =
   | 'registered_trial'
   | 'renewed'
-  | 'admin_updated';
+  | 'admin_updated'
+  | 'iap_purchased';
 
 @Schema({timestamps: true})
 export class SubscriptionLog {
   @Prop({required: true, type: Types.ObjectId, ref: 'User', index: true})
   userId!: Types.ObjectId;
 
-  @Prop({required: true, enum: ['registered_trial', 'renewed', 'admin_updated']})
+  @Prop({
+    required: true,
+    enum: ['registered_trial', 'renewed', 'admin_updated', 'iap_purchased'],
+  })
   action!: SubscriptionLogAction;
 
   @Prop({required: true, enum: ['system', 'user', 'admin']})
