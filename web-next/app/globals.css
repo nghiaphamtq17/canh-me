@@ -1822,6 +1822,10 @@ main::-webkit-scrollbar {
   font-size: 12px;
 }
 
+.panel:has(.plans-list) {
+  display: none;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
