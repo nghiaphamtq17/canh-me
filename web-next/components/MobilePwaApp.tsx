@@ -868,7 +868,6 @@ export function MobilePwaApp() {
     <div className="phone-frame">
       <header className="app-header">
         <div className="header-copy">
-          <p className="eyebrow">{header.subtitle}</p>
           <h1>{header.title}</h1>
         </div>
         <div className="header-actions">
