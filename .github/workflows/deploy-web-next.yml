@@ -82,10 +82,17 @@ jobs:
             cd "$APP_DIR"
 
             mkdir -p deploy/web-next
-            if printf '%s' "$WEB_NEXT_ENV" | grep -q '='; then
-              printf '%s\n' "$WEB_NEXT_ENV" > deploy/web-next/.env
+            WEB_NEXT_ENV_VALUE="${WEB_NEXT_ENV:-https://zalo-nhanh.online}"
+            case "$WEB_NEXT_ENV_VALUE" in
+              "http://180.93.113.137"|"https://canh-me.vercel.app")
+                WEB_NEXT_ENV_VALUE="https://zalo-nhanh.online"
+                ;;
+            esac
+
+            if printf '%s' "$WEB_NEXT_ENV_VALUE" | grep -q '='; then
+              printf '%s\n' "$WEB_NEXT_ENV_VALUE" > deploy/web-next/.env
             else
-              printf 'NEXT_PUBLIC_API_BASE_URL=%s\n' "$WEB_NEXT_ENV" > deploy/web-next/.env
+              printf 'NEXT_PUBLIC_API_BASE_URL=%s\n' "$WEB_NEXT_ENV_VALUE" > deploy/web-next/.env
             fi
 
             docker compose -f deploy/web-next/docker-compose.yml --env-file deploy/web-next/.env up -d --build
