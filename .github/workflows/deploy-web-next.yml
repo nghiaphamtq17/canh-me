@@ -44,14 +44,16 @@ jobs:
         env:
           WEB_NEXT_ENV: ${{ secrets.WEB_NEXT_ENV }}
         run: |
-          WEB_NEXT_ENV_VALUE="${WEB_NEXT_ENV:-https://zalo-nhanh.online}"
+          WEB_NEXT_ENV_VALUE="${WEB_NEXT_ENV:-}"
           case "$WEB_NEXT_ENV_VALUE" in
             "http://180.93.113.137"|"https://canh-me.vercel.app")
-              WEB_NEXT_ENV_VALUE="https://zalo-nhanh.online"
+              WEB_NEXT_ENV_VALUE=""
               ;;
           esac
 
-          if printf '%s' "$WEB_NEXT_ENV_VALUE" | grep -q '='; then
+          if [ -z "$WEB_NEXT_ENV_VALUE" ]; then
+            : > .env.production
+          elif printf '%s' "$WEB_NEXT_ENV_VALUE" | grep -q '='; then
             printf '%s\n' "$WEB_NEXT_ENV_VALUE" > .env.production
           else
             printf 'NEXT_PUBLIC_API_BASE_URL=%s\n' "$WEB_NEXT_ENV_VALUE" > .env.production
@@ -101,14 +103,16 @@ jobs:
 
             test -f web-next/deploy-bundle/server.js
             mkdir -p deploy/web-next
-            WEB_NEXT_ENV_VALUE="${WEB_NEXT_ENV:-https://zalo-nhanh.online}"
+            WEB_NEXT_ENV_VALUE="${WEB_NEXT_ENV:-}"
             case "$WEB_NEXT_ENV_VALUE" in
               "http://180.93.113.137"|"https://canh-me.vercel.app")
-                WEB_NEXT_ENV_VALUE="https://zalo-nhanh.online"
+                WEB_NEXT_ENV_VALUE=""
                 ;;
             esac
 
-            if printf '%s' "$WEB_NEXT_ENV_VALUE" | grep -q '='; then
+            if [ -z "$WEB_NEXT_ENV_VALUE" ]; then
+              : > deploy/web-next/.env
+            elif printf '%s' "$WEB_NEXT_ENV_VALUE" | grep -q '='; then
               printf '%s\n' "$WEB_NEXT_ENV_VALUE" > deploy/web-next/.env
             else
               printf 'NEXT_PUBLIC_API_BASE_URL=%s\n' "$WEB_NEXT_ENV_VALUE" > deploy/web-next/.env

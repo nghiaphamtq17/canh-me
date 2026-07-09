@@ -8,6 +8,6 @@ services:
       NODE_ENV: production
       PORT: 5175
       HOSTNAME: 0.0.0.0
-      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://zalo-nhanh.online}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
     ports:
       - "5175:5175"

@@ -21,8 +21,7 @@ import {
 import {FormEvent, useEffect, useMemo, useRef, useState} from 'react';
 import {featuredPosts} from '@/lib/posts';
 
-const DEFAULT_API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'https://zalo-nhanh.online';
+const DEFAULT_API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || '';
 const TOKEN_KEY = 'canh-me-next-token';
 const API_BASE_KEY = 'canh-me-next-api-base';
 const LINKED_KEY = 'canh-me-next-linked';
@@ -168,6 +167,20 @@ const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
   {key: 'account', label: 'Tài khoản', icon: UserCircle},
 ];
 
+function normalizeApiBaseUrl(value: string) {
+  const trimmed = value.trim().replace(/\/+$/, '');
+  if (!trimmed || typeof window === 'undefined') return trimmed;
+
+  try {
+    const url = new URL(trimmed);
+    if (url.host === window.location.host) return '';
+  } catch {
+    return trimmed;
+  }
+
+  return trimmed;
+}
+
 type MobilePwaAppProps = {
   initialAuthMode?: AuthMode;
   initialAuthScreenOpen?: boolean;
@@ -246,7 +259,10 @@ export function MobilePwaApp({
   const showInstallShortcutButton = !installStandalone && !installDismissed;
 
   useEffect(() => {
-    setApiBaseUrl((localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
+    const nextApiBaseUrl = normalizeApiBaseUrl(localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL);
+    setApiBaseUrl(nextApiBaseUrl);
+    if (nextApiBaseUrl) localStorage.setItem(API_BASE_KEY, nextApiBaseUrl);
+    else localStorage.removeItem(API_BASE_KEY);
     const savedToken = localStorage.getItem(TOKEN_KEY) || '';
     setTokenState(savedToken);
     setAuthScreenOpen(Boolean(savedToken) || initialAuthScreenOpen);
