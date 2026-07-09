@@ -1,4 +1,4 @@
-const CACHE_NAME = 'canh-me-next-pwa-v1';
+const CACHE_NAME = 'canh-me-next-pwa-v2';
 const APP_SHELL = ['/', '/manifest.webmanifest', '/icons/icon-180.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
