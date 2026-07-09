@@ -116,7 +116,21 @@ jobs:
 
             docker compose -f deploy/web-next/docker-compose.yml --env-file deploy/web-next/.env up -d --build
             docker compose -f deploy/web-next/docker-compose.yml --env-file deploy/web-next/.env ps
-            curl -fsS http://127.0.0.1:5175 >/dev/null
+
+            for attempt in $(seq 1 30); do
+              if curl -fsS http://127.0.0.1:5175 >/dev/null; then
+                echo "web-next is ready"
+                break
+              fi
+
+              if [ "$attempt" -eq 30 ]; then
+                echo "web-next did not become ready in time"
+                docker compose -f deploy/web-next/docker-compose.yml --env-file deploy/web-next/.env logs --tail=120 web-next
+                exit 1
+              fi
+
+              sleep 2
+            done
 
             if [ -f deploy/nginx/canh-me.conf ]; then
               if ! command -v nginx >/dev/null 2>&1; then
