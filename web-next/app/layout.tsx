@@ -10,7 +10,7 @@ const beVietnam = Be_Vietnam_Pro({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://zalo-nhanh.online'),
+  metadataBase: new URL('http://zalo-nhanh.online'),
   title: {
     default: 'Canh Me - Canh tin Zalo cho tài xế dịch vụ xe',
     template: '%s | Canh Me',
@@ -42,16 +42,25 @@ export const metadata: Metadata = {
     title: 'Canh Me - Canh tin Zalo cho tài xế dịch vụ xe',
     description:
       'Theo dõi nhóm Zalo, lọc đúng tin đặt xe, phản hồi nhanh và lưu lịch sử cuốc đã nhận.',
+    images: [
+      {
+        url: 'http://zalo-nhanh.online/icons/icon-512.png',
+        width: 512,
+        height: 512,
+        alt: 'Canh Me - Canh tin Zalo cho tài xế dịch vụ xe',
+      },
+    ],
     locale: 'vi_VN',
     siteName: 'Canh Me',
     type: 'website',
-    url: 'https://zalo-nhanh.online',
+    url: 'http://zalo-nhanh.online',
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Canh Me - Canh tin Zalo cho tài xế dịch vụ xe',
     description:
       'Theo dõi nhóm Zalo, lọc đúng tin đặt xe, phản hồi nhanh và lưu lịch sử cuốc đã nhận.',
+    images: ['http://zalo-nhanh.online/icons/icon-512.png'],
   },
 };
 

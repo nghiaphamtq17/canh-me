@@ -2186,8 +2186,34 @@ h3 {
 }
 
 @media (max-width: 860px) {
+  .landing-page {
+    background: #f8fafc;
+  }
+
+  .landing-nav {
+    min-height: 64px;
+    gap: 10px;
+    padding: 0 14px;
+  }
+
+  .landing-brand {
+    font-size: 20px;
+  }
+
   .landing-nav nav {
     display: none;
+  }
+
+  .landing-nav-actions {
+    gap: 6px;
+  }
+
+  .landing-login {
+    min-height: 38px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 800;
   }
 
   .landing-hero,
@@ -2202,8 +2228,41 @@ h3 {
 
   .landing-hero {
     min-height: auto;
-    padding-top: 44px;
-    padding-bottom: 56px;
+    gap: 24px;
+    padding-top: 34px;
+    padding-bottom: 44px;
+  }
+
+  .landing-copy {
+    gap: 16px;
+  }
+
+  .landing-pill {
+    padding: 6px 11px;
+    font-size: 11px;
+  }
+
+  .landing-copy h1 {
+    max-width: 100%;
+    font-size: 34px;
+    line-height: 1.08;
+  }
+
+  .landing-copy p {
+    max-width: 100%;
+    font-size: 15.5px;
+    line-height: 1.58;
+  }
+
+  .landing-actions {
+    gap: 10px;
+  }
+
+  .landing-primary,
+  .landing-secondary {
+    width: 100%;
+    min-height: 46px;
+    padding: 0 16px;
   }
 
   .landing-preview {
@@ -2214,13 +2273,62 @@ h3 {
     min-height: 0;
   }
 
+  .landing-shot img {
+    max-height: 360px;
+    border-radius: 12px;
+    object-fit: cover;
+    object-position: left top;
+    box-shadow: 0 16px 34px rgba(15, 23, 42, 0.14);
+  }
+
   .landing-speed-card {
-    left: 10px;
-    bottom: 18px;
+    left: 8px;
+    right: 8px;
+    bottom: 10px;
+    justify-content: center;
+    padding: 10px 12px;
+    border-radius: 10px;
+  }
+
+  .landing-proof-strip {
+    gap: 10px;
+    margin-top: 0;
+    padding-bottom: 20px;
+  }
+
+  .landing-proof-strip div,
+  .landing-problem-grid article,
+  .landing-workflow-grid article,
+  .landing-card,
+  .landing-price-card,
+  .landing-blog-card {
+    border-radius: 8px;
+  }
+
+  .landing-section {
+    padding-top: 52px;
+    padding-bottom: 52px;
+  }
+
+  .landing-section-head {
+    margin-bottom: 22px;
+    text-align: left;
+  }
+
+  .landing-section-head h2 {
+    font-size: 28px;
+    line-height: 1.14;
+  }
+
+  .landing-section-head p {
+    font-size: 15px;
+    line-height: 1.58;
   }
 
   .landing-contact-panel {
     grid-template-columns: 1fr;
+    padding: 22px;
+    border-radius: 10px;
   }
 
   .preview-badge {
@@ -2231,6 +2339,7 @@ h3 {
   .landing-footer {
     align-items: flex-start;
     flex-direction: column;
+    gap: 14px;
   }
 }
 
