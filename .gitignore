@@ -59,6 +59,7 @@ app.*.map.json
 # Next.js PWA local artifacts
 /web-next/node_modules/
 /web-next/.next/
+/web-next/tsconfig.tsbuildinfo
 /web-next/out/
 /web-next/.env*.local
 

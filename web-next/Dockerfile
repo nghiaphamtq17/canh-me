@@ -13,7 +13,7 @@ COPY components ./components
 COPY lib ./lib
 COPY public ./public
 
-ARG NEXT_PUBLIC_API_BASE_URL=https://canh-me.vercel.app
+ARG NEXT_PUBLIC_API_BASE_URL=https://zalo-nhanh.online
 ENV NEXT_PUBLIC_API_BASE_URL=$NEXT_PUBLIC_API_BASE_URL
 
 RUN pnpm build

@@ -18,7 +18,7 @@ import {
 import {FormEvent, useEffect, useMemo, useRef, useState} from 'react';
 
 const DEFAULT_API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL || 'https://canh-me.vercel.app';
+  process.env.NEXT_PUBLIC_API_BASE_URL || 'https://zalo-nhanh.online';
 const TOKEN_KEY = 'canh-me-next-token';
 const API_BASE_KEY = 'canh-me-next-api-base';
 const LINKED_KEY = 'canh-me-next-linked';
