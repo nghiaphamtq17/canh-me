@@ -1044,82 +1044,75 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
   const features = [
     {
       icon: Flashlight,
-      title: 'Canh tin nhanh',
-      body: 'Theo dõi nhóm Zalo đã chọn, lọc đúng tin đặt xe và đưa tin mới lên đầu để bạn xử lý kịp thời.',
-      points: ['Lọc theo từ khóa', 'Bỏ qua tin trùng', 'Lịch sử nhận tin'],
+      title: 'Nhắn tin nhanh',
+      body: 'Gửi ngay thông tin giá cước, biển số xe và thời gian đón chỉ với một cú chạm. Không cần gõ lại nội dung khi đang di chuyển.',
+      points: ['Mẫu tin nhắn tùy chỉnh', 'Phím tắt thông minh'],
     },
     {
       icon: Sparkles,
       title: 'Tự động trả lời',
-      body: 'Cài mẫu phản hồi và tự xác nhận khi tin khớp bộ lọc, phù hợp lúc bạn đang chạy xe hoặc bận.',
-      points: ['Mẫu trả lời riêng', 'Tự bỏ qua theo giây', 'Bật tắt theo nhu cầu'],
+      body: 'Tự động xác nhận cuốc xe khi bạn đang bận hoặc đang lái xe. Giữ chân khách hàng 24/7 một cách chuyên nghiệp.',
+      points: ['Nhận diện ý định đặt xe', 'Lịch trình trả lời linh hoạt'],
     },
   ];
 
   const plans = [
-    {name: 'Cơ bản', price: 'Dùng thử', details: ['Làm quen quy trình', 'Theo dõi nhóm đã chọn']},
-    {name: 'Chuyên nghiệp', price: 'Theo gói', details: ['Canh tin liên tục', 'Tự động trả lời', 'Cấu hình bộ lọc']},
-    {name: 'Đội xe', price: 'Liên hệ', details: ['Hỗ trợ thiết lập', 'Tối ưu theo quy trình riêng']},
+    {name: 'Basic', price: '199.000', suffix: '/tháng', details: ['100 tin nhắn nhanh/ngày', 'Trả lời tự động cơ bản']},
+    {name: 'Professional', price: '499.000', suffix: '/tháng', details: ['Không giới hạn tin nhắn nhanh', 'AI trả lời tự động thông minh', 'Quản lý nhiều tài khoản Zalo']},
+    {name: 'Enterprise', price: 'Liên hệ', suffix: '', details: ['API tích hợp riêng', 'Hỗ trợ ưu tiên 24/7']},
   ];
 
   return (
     <div className="landing-page">
       <header className="landing-nav">
-        <a className="landing-brand" href="#top" aria-label="Canh Me">
-          <span className="brand-mark">CM</span>
-          <strong>Canh Me</strong>
+        <a className="landing-brand" href="#top" aria-label="ZaloAuto">
+          <strong>ZaloAuto</strong>
         </a>
         <nav>
-          <a href="#features">Tính năng</a>
-          <a href="#pricing">Bảng giá</a>
-          <a href="#qa">Hỏi đáp</a>
+          <a href="#features">Features</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#qa">Q&amp;A</a>
+          <a href="#contact">Contact</a>
         </nav>
-        <button className="landing-login" type="button" onClick={onLogin}>
-          Đăng nhập
-        </button>
+        <div className="landing-nav-actions">
+          <button className="landing-login ghost" type="button" onClick={onLogin}>
+            Đăng nhập
+          </button>
+          <button className="landing-login" type="button" onClick={onRegister}>
+            Free Trial
+          </button>
+        </div>
       </header>
 
       <main className="landing-main" id="top">
         <section className="landing-hero">
           <div className="landing-copy">
-            <span className="landing-pill">PWA canh tin Zalo cho dịch vụ xe</span>
+            <span className="landing-pill">#1 Zalo Automation for Transport</span>
             <h1>Tự động hóa tin nhắn Zalo cho dịch vụ xe của bạn</h1>
             <p>
-              Canh tin đặt xe, lọc đúng nhóm cần theo dõi và phản hồi nhanh hơn để không bỏ lỡ cuốc xe quan trọng.
+              Trả lời khách hàng ngay lập tức, không bỏ lỡ cuốc xe nào với tính năng nhắn tin nhanh và tự động trả lời chuyên nghiệp.
             </p>
             <div className="landing-actions">
               <button className="landing-primary" type="button" onClick={onRegister}>
-                Đăng ký dùng thử
+                Đăng ký dùng thử miễn phí
               </button>
               <a className="landing-secondary" href="#features">
-                Xem tính năng
+                Xem Demo
               </a>
             </div>
           </div>
 
-          <div className="landing-preview" aria-label="Giao diện ứng dụng Canh Me">
-            <div className="preview-phone">
-              <div className="preview-top">
-                <span>Canh me</span>
-                <small>Đang lắng nghe</small>
-              </div>
-              <div className="preview-card active">
-                <strong>Khách cần xe đi sân bay</strong>
-                <span>Nhóm: Xe ghép Hà Nội</span>
-                <button type="button">Xác nhận</button>
-              </div>
-              <div className="preview-card">
-                <strong>Tìm xe 4 chỗ đi tỉnh</strong>
-                <span>Tự bỏ qua sau 30s</span>
-              </div>
-              <div className="preview-settings">
-                <span>Bộ lọc: đón, trả, đi, km</span>
-                <span>Tự động trả lời: bật</span>
-              </div>
-            </div>
-            <div className="preview-badge">
+          <div className="landing-shot" aria-label="Giao diện dashboard ZaloAuto">
+            <img
+              alt="Dashboard Zalo automation"
+              src="https://lh3.googleusercontent.com/aida-public/AB6AXuANNlClCdqRLjy7RngkQVfO-pEDJodflk-dvdHYbJ5mwkeT8vd0VnbSKYAkr-FuhN2u-KiT1sgo7gfvIkKOtfTvP2lthV7YoICytVTTMynS_geeQNs0aP151UkrnrY8A_-xP_jSNhukK96A1nuYkUFVYIT7OQbExmXNk_YHnEAhIBYzs67tEKZXBvVLydPiWDGZPi78GUVlgKVZAITxnY753xZWYXZPR_YkYm2QCvSZ63GMBhB7knZeboavMQuFi3RpnoNlZYUM_q0"
+            />
+            <div className="landing-speed-card">
               <CheckCircle2 size={20} />
-              <span>Phản hồi dưới 1 giây</span>
+              <span>
+                <small>Tốc độ phản hồi</small>
+                <strong>&lt; 1 giây</strong>
+              </span>
             </div>
           </div>
         </section>
@@ -1127,7 +1120,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
         <section className="landing-section" id="features">
           <div className="landing-section-head">
             <h2>Tính năng tối ưu cho tài xế</h2>
-            <p>Giảm thao tác thủ công khi vừa theo dõi nhóm, vừa cần phản hồi khách thật nhanh.</p>
+            <p>Chúng tôi hiểu áp lực của việc vừa lái xe vừa nhận khách. ZaloAuto giúp bạn giải quyết điều đó một cách an toàn.</p>
           </div>
           <div className="landing-feature-grid">
             {features.map((feature) => {
@@ -1156,14 +1149,17 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
         <section className="landing-section" id="pricing">
           <div className="landing-section-head">
             <h2>Bảng giá linh hoạt</h2>
-            <p>Chọn gói theo mức sử dụng. Phần thanh toán/kích hoạt sẽ được xử lý trong tài khoản hoặc Mini App.</p>
+            <p>Chọn gói dịch vụ phù hợp với quy mô kinh doanh vận tải của bạn.</p>
           </div>
           <div className="landing-price-grid">
             {plans.map((plan, index) => (
               <article className={`landing-price-card ${index === 1 ? 'featured' : ''}`} key={plan.name}>
-                {index === 1 && <span className="landing-popular">Phù hợp nhất</span>}
+                {index === 1 && <span className="landing-popular">Phổ biến nhất</span>}
                 <h3>{plan.name}</h3>
-                <strong>{plan.price}</strong>
+                <div className="landing-plan-price">
+                  <strong>{plan.price}</strong>
+                  {plan.suffix && <span>{plan.suffix}</span>}
+                </div>
                 <ul>
                   {plan.details.map((detail) => (
                     <li key={detail}>
@@ -1173,7 +1169,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
                   ))}
                 </ul>
                 <button type="button" onClick={index === 2 ? onLogin : onRegister}>
-                  {index === 2 ? 'Liên hệ tư vấn' : 'Bắt đầu'}
+                  {index === 0 ? 'Bắt đầu ngay' : index === 1 ? 'Chọn gói Professional' : 'Liên hệ tư vấn'}
                 </button>
               </article>
             ))}
@@ -1185,19 +1181,57 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             <h2>Câu hỏi thường gặp</h2>
           </div>
           <details open>
-            <summary>Có cần cài app riêng không?</summary>
-            <p>Không bắt buộc. Web hiện tại là PWA, bạn có thể thêm ra màn hình chính trên điện thoại.</p>
+            <summary>Công cụ này có an toàn cho tài khoản Zalo của tôi không?</summary>
+            <p>ZaloAuto được thiết kế để hỗ trợ quy trình phản hồi và theo dõi tin nhắn, không yêu cầu bạn chia sẻ mật khẩu công khai cho bên thứ ba.</p>
           </details>
           <details>
-            <summary>Đăng nhập ở đâu?</summary>
-            <p>Bấm Đăng nhập hoặc Đăng ký dùng thử ở đầu trang. Màn login sẽ mở sau Home Page này.</p>
+            <summary>Tôi có cần cài đặt phần mềm phức tạp không?</summary>
+            <p>Không. Bạn có thể dùng trực tiếp trên trình duyệt web hoặc thêm PWA ra màn hình chính trên điện thoại.</p>
           </details>
+          <details>
+            <summary>Hệ thống có hỗ trợ quản lý nhiều tài xế không?</summary>
+            <p>Có thể mở rộng theo gói Enterprise, phù hợp cho đội xe cần hỗ trợ thiết lập và quy trình riêng.</p>
+          </details>
+        </section>
+
+        <section className="landing-section landing-contact" id="contact">
+          <div className="landing-contact-panel">
+            <div>
+              <h2>Liên hệ với chúng tôi</h2>
+              <p>Bạn cần hỗ trợ kỹ thuật hoặc muốn tìm hiểu thêm về các tính năng nâng cao? Để lại thông tin để được tư vấn.</p>
+              <div className="landing-contact-lines">
+                <span>090 123 4567</span>
+                <span>support@zaloauto.vn</span>
+              </div>
+            </div>
+            <form className="landing-contact-form" onSubmit={(event) => event.preventDefault()}>
+              <label>
+                <span>Họ và tên</span>
+                <input placeholder="Nhập tên của bạn" />
+              </label>
+              <label>
+                <span>Email</span>
+                <input placeholder="example@gmail.com" type="email" />
+              </label>
+              <label>
+                <span>Lời nhắn</span>
+                <textarea placeholder="Bạn cần hỗ trợ gì?" rows={4} />
+              </label>
+              <button type="submit">Gửi yêu cầu</button>
+            </form>
+          </div>
         </section>
       </main>
 
       <footer className="landing-footer">
-        <strong>Canh Me</strong>
-        <span>Giải pháp canh tin Zalo cho dịch vụ xe.</span>
+        <div>
+          <strong>ZaloAuto</strong>
+          <span>Giải pháp tự động hóa tin nhắn chuyên nghiệp cho ngành vận tải Việt Nam.</span>
+        </div>
+        <nav>
+          <a href="#top">Driver Portal</a>
+          <a href="#contact">Support</a>
+        </nav>
       </footer>
     </div>
   );

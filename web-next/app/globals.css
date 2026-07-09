@@ -82,6 +82,8 @@ button {
 .landing-brand {
   gap: 10px;
   color: #0052cc;
+  font-size: 24px;
+  font-weight: 900;
 }
 
 .landing-brand .brand-mark {
@@ -102,6 +104,12 @@ button {
   color: #0052cc;
 }
 
+.landing-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .landing-login,
 .landing-primary,
 .landing-secondary,
@@ -117,6 +125,11 @@ button {
   padding: 0 20px;
   color: #ffffff;
   background: #0052cc;
+}
+
+.landing-login.ghost {
+  color: #0052cc;
+  background: transparent;
 }
 
 .landing-main {
@@ -205,9 +218,55 @@ button {
   background: #ffffff;
 }
 
-.landing-preview {
+.landing-preview,
+.landing-shot {
   position: relative;
   min-height: 520px;
+}
+
+.landing-shot {
+  display: grid;
+  align-items: center;
+}
+
+.landing-shot img {
+  display: block;
+  width: 100%;
+  max-height: 560px;
+  border: 1px solid #d8e2ee;
+  border-radius: 18px;
+  object-fit: cover;
+  box-shadow: 0 28px 70px rgba(15, 23, 42, 0.18);
+}
+
+.landing-speed-card {
+  position: absolute;
+  left: -18px;
+  bottom: 34px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid #dbe6f2;
+  border-radius: 14px;
+  color: #005231;
+  background: #ffffff;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.16);
+}
+
+.landing-speed-card span {
+  display: grid;
+  gap: 2px;
+}
+
+.landing-speed-card small {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.landing-speed-card strong {
+  color: #111827;
 }
 
 .preview-phone {
@@ -387,6 +446,7 @@ button {
   display: grid;
   gap: 20px;
   padding: 26px;
+  text-align: center;
 }
 
 .landing-price-card.featured {
@@ -406,15 +466,33 @@ button {
   font-weight: 900;
 }
 
-.landing-price-card strong {
+.landing-plan-price {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+}
+
+.landing-plan-price strong {
   color: #0052cc;
   font-size: 34px;
+}
+
+.landing-plan-price span {
+  color: #64748b;
+  font-weight: 800;
 }
 
 .landing-price-card button {
   width: 100%;
   color: #ffffff;
   background: #0052cc;
+}
+
+.landing-price-card:not(.featured) button {
+  border: 1px solid #0052cc;
+  color: #0052cc;
+  background: #ffffff;
 }
 
 .landing-qa {
@@ -436,6 +514,80 @@ button {
   margin-top: 10px;
 }
 
+.landing-contact {
+  width: min(100%, 1180px);
+  max-width: none;
+}
+
+.landing-contact-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr);
+  gap: 44px;
+  align-items: center;
+  padding: clamp(28px, 5vw, 54px);
+  border-radius: 24px;
+  color: #ffffff;
+  background: #0052cc;
+}
+
+.landing-contact-panel h2 {
+  margin-bottom: 18px;
+  color: #ffffff;
+  font-size: clamp(30px, 3vw, 42px);
+}
+
+.landing-contact-panel p {
+  max-width: 560px;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 18px;
+  line-height: 1.65;
+}
+
+.landing-contact-lines {
+  display: grid;
+  gap: 12px;
+  margin-top: 28px;
+  font-weight: 900;
+}
+
+.landing-contact-form {
+  display: grid;
+  gap: 14px;
+  padding: 26px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.16);
+}
+
+.landing-contact-form label {
+  display: grid;
+  gap: 6px;
+  color: #5f6d7a;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.landing-contact-form input,
+.landing-contact-form textarea {
+  width: 100%;
+  border: 1px solid #d8e2ee;
+  border-radius: 8px;
+  padding: 12px;
+  color: #111827;
+  background: #ffffff;
+  resize: vertical;
+}
+
+.landing-contact-form button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  color: #ffffff;
+  background: #0052cc;
+  font-weight: 900;
+  cursor: pointer;
+}
+
 .landing-footer {
   display: flex;
   align-items: center;
@@ -447,7 +599,24 @@ button {
 }
 
 .landing-footer strong {
+  display: block;
+  margin-bottom: 8px;
   color: #0052cc;
+}
+
+.landing-footer div {
+  display: grid;
+  gap: 4px;
+  max-width: 360px;
+}
+
+.landing-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 850;
 }
 
 .auth-back-button {
@@ -1801,6 +1970,19 @@ h3 {
 
   .landing-preview {
     min-height: 430px;
+  }
+
+  .landing-shot {
+    min-height: 0;
+  }
+
+  .landing-speed-card {
+    left: 10px;
+    bottom: 18px;
+  }
+
+  .landing-contact-panel {
+    grid-template-columns: 1fr;
   }
 
   .preview-badge {
