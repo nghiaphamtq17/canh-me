@@ -948,7 +948,7 @@ export function MobilePwaApp({
         <section className="notice-strip">*Hãy luôn mở ứng dụng để không bỏ lỡ tin nhắn</section>
       )}
 
-      <main>
+      <main className={activeTab === 'messages' ? 'messages-main' : undefined}>
         {activeTab === 'watch' && (
           <WatchScreen
             canUseApp={canUseApp}
@@ -1788,13 +1788,13 @@ function MessagesScreen({
       )
     : messages;
   return (
-    <>
+    <div className="messages-screen">
       {!linked && hasSavedGroups && (
         <section className="panel">
           <p className="muted">Đang hiển thị nhóm đã lưu. Liên kết lại Zalo để lắng nghe tin mới.</p>
         </section>
       )}
-      <section className="panel">
+      <section className="panel messages-controls">
         <div className="message-sub-tabs">
           <button className={messageSubTab === 'all' ? 'active' : ''} type="button" onClick={() => onMessageSubTabChange('all')}>
             Tất cả
@@ -1821,7 +1821,7 @@ function MessagesScreen({
           )}
         </label>
       </section>
-      <section className="panel">
+      <section className="panel messages-results">
         {messageSubTab === 'history' ? (
           visibleMessages.length ? (
             <div className="feed-list">
@@ -1859,7 +1859,7 @@ function MessagesScreen({
           )
         )}
       </section>
-    </>
+    </div>
   );
 }
 
