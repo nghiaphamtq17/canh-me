@@ -122,6 +122,9 @@ button {
 .landing-primary,
 .landing-secondary,
 .landing-price-card button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 44px;
   border: 0;
   border-radius: 8px;

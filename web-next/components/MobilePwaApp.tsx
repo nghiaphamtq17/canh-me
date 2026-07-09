@@ -168,9 +168,19 @@ const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
   {key: 'account', label: 'Tài khoản', icon: UserCircle},
 ];
 
-export function MobilePwaApp() {
+type MobilePwaAppProps = {
+  initialAuthMode?: AuthMode;
+  initialAuthScreenOpen?: boolean;
+  landingOnly?: boolean;
+};
+
+export function MobilePwaApp({
+  initialAuthMode = 'login',
+  initialAuthScreenOpen = false,
+  landingOnly = false,
+}: MobilePwaAppProps = {}) {
   const [activeTab, setActiveTab] = useState<TabKey>('watch');
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [authMode, setAuthMode] = useState<AuthMode>(initialAuthMode);
   const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_API_BASE_URL);
   const [token, setTokenState] = useState('');
   const [user, setUser] = useState<User | null>(null);
@@ -202,7 +212,7 @@ export function MobilePwaApp() {
   const [installStandalone, setInstallStandalone] = useState(false);
   const [canPromptInstall, setCanPromptInstall] = useState(false);
   const [installHelpOpen, setInstallHelpOpen] = useState(false);
-  const [authScreenOpen, setAuthScreenOpen] = useState(false);
+  const [authScreenOpen, setAuthScreenOpen] = useState(initialAuthScreenOpen);
   const autoSkipTimersRef = useRef<Record<string, number>>({});
   const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
   const zaloAccountRef = useRef<ZaloAccount>(defaultZaloAccount);
@@ -239,7 +249,7 @@ export function MobilePwaApp() {
     setApiBaseUrl((localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
     const savedToken = localStorage.getItem(TOKEN_KEY) || '';
     setTokenState(savedToken);
-    setAuthScreenOpen(Boolean(savedToken));
+    setAuthScreenOpen(Boolean(savedToken) || initialAuthScreenOpen);
     setLinked(false);
     const savedZaloAccount = readSavedZaloAccount();
     setZaloAccountState(savedZaloAccount);
@@ -258,7 +268,7 @@ export function MobilePwaApp() {
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-  }, []);
+  }, [initialAuthScreenOpen]);
 
   useEffect(() => {
     if (!token) return;
@@ -851,16 +861,14 @@ export function MobilePwaApp() {
   }
 
   if (!loggedIn) {
-    if (!authScreenOpen) {
+    if (!authScreenOpen || landingOnly) {
       return (
         <LandingPage
           onLogin={() => {
-            setAuthMode('login');
-            setAuthScreenOpen(true);
+            window.location.assign('/login');
           }}
           onRegister={() => {
-            setAuthMode('register');
-            setAuthScreenOpen(true);
+            window.location.assign('/login?mode=register');
           }}
         />
       );
@@ -880,7 +888,7 @@ export function MobilePwaApp() {
         onDismissInstallHint={dismissInstallHint}
         onOpenInstallHelp={() => setInstallHelpOpen(true)}
         onPromptInstall={promptInstall}
-        onBackToHome={() => setAuthScreenOpen(false)}
+        onBackToHome={() => window.location.assign('/')}
         onLogin={handleAuth}
       />
     );
@@ -1078,12 +1086,24 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           <a href="#contact">Liên hệ</a>
         </nav>
         <div className="landing-nav-actions">
-          <button className="landing-login ghost" type="button" onClick={onLogin}>
+          <a
+            className="landing-login ghost"
+            href="/login"
+            onClick={(event) => {
+              event.preventDefault();
+              onLogin();
+            }}>
             Đăng nhập
-          </button>
-          <button className="landing-login" type="button" onClick={onRegister}>
+          </a>
+          <a
+            className="landing-login"
+            href="/login?mode=register"
+            onClick={(event) => {
+              event.preventDefault();
+              onRegister();
+            }}>
             Free Trial
-          </button>
+          </a>
         </div>
       </header>
 
@@ -1096,9 +1116,15 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
               Canh Me giúp tài xế và dịch vụ xe theo dõi nhóm Zalo, lọc đúng tin có nhu cầu đi xe, thông báo tức thời và phản hồi bằng mẫu xác nhận đã cấu hình.
             </p>
             <div className="landing-actions">
-              <button className="landing-primary" type="button" onClick={onRegister}>
+              <a
+                className="landing-primary"
+                href="/login?mode=register"
+                onClick={(event) => {
+                  event.preventDefault();
+                  onRegister();
+                }}>
                 Đăng ký dùng thử
-              </button>
+              </a>
               <a className="landing-secondary" href="#features">
                 Xem cách hoạt động
               </a>
