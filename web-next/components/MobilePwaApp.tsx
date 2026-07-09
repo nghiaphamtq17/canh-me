@@ -172,7 +172,7 @@ function normalizeApiBaseUrl(value: string) {
   if (typeof window === 'undefined') return trimmed;
   if (!trimmed) {
     return ['localhost', '127.0.0.1'].includes(window.location.hostname)
-      ? 'http://zalo-nhanh.online'
+      ? 'https://zalo-nhanh.online'
       : '';
   }
 

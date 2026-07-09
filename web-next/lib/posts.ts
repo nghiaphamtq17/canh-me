@@ -12,7 +12,7 @@ export type BlogPost = {
   }>;
 };
 
-export const siteUrl = 'http://zalo-nhanh.online';
+export const siteUrl = 'https://zalo-nhanh.online';
 export const siteName = 'Canh Me';
 
 export const blogPosts: BlogPost[] = [

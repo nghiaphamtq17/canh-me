@@ -141,12 +141,37 @@ jobs:
                 apt-get update
                 DEBIAN_FRONTEND=noninteractive apt-get install -y nginx
               fi
+              mkdir -p /var/www/certbot
               cp deploy/nginx/canh-me.conf /etc/nginx/sites-available/canh-me
               rm -f /etc/nginx/sites-enabled/default
               ln -sf /etc/nginx/sites-available/canh-me /etc/nginx/sites-enabled/canh-me
               nginx -t
               systemctl enable --now nginx
               systemctl reload nginx
+
+              if ! command -v certbot >/dev/null 2>&1; then
+                apt-get update
+                DEBIAN_FRONTEND=noninteractive apt-get install -y certbot
+              fi
+
+              certbot certonly \
+                --webroot \
+                --webroot-path /var/www/certbot \
+                --domain zalo-nhanh.online \
+                --domain www.zalo-nhanh.online \
+                --non-interactive \
+                --agree-tos \
+                --register-unsafely-without-email \
+                --keep-until-expiring || true
+
+              if [ -f /etc/letsencrypt/live/zalo-nhanh.online/fullchain.pem ] && [ -f deploy/nginx/canh-me.ssl.conf ]; then
+                cp deploy/nginx/canh-me.ssl.conf /etc/nginx/sites-available/canh-me
+                nginx -t
+                systemctl reload nginx
+                systemctl enable --now certbot.timer || true
+              else
+                echo "HTTPS certificate is not ready yet; keeping HTTP nginx config."
+              fi
             fi
 
             docker image prune -f
