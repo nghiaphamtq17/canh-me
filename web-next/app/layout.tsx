@@ -1,5 +1,13 @@
 import type {Metadata, Viewport} from 'next';
+import {Be_Vietnam_Pro} from 'next/font/google';
 import './globals.css';
+
+const beVietnam = Be_Vietnam_Pro({
+  subsets: ['latin', 'vietnamese'],
+  weight: ['400', '500', '600', '700', '800', '900'],
+  variable: '--font-sans',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://zalo-nhanh.online'),
@@ -56,7 +64,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({children}: Readonly<{children: React.ReactNode}>) {
   return (
-    <html lang="vi">
+    <html lang="vi" className={beVietnam.variable}>
       <body>{children}</body>
     </html>
   );
