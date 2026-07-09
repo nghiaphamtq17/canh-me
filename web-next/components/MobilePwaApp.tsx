@@ -278,7 +278,18 @@ export function MobilePwaApp({
     setInstallPlatform(detectInstallPlatform());
     setInstallStandalone(isStandaloneMode());
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) => Promise.all(registrations.map((registration) => registration.unregister())))
+        .catch(() => undefined);
+    }
+    if ('caches' in window) {
+      caches
+        .keys()
+        .then((keys) =>
+          Promise.all(keys.filter((key) => key.startsWith('canh-me-next-pwa')).map((key) => caches.delete(key))),
+        )
+        .catch(() => undefined);
     }
 
     const handleBeforeInstallPrompt = (event: Event) => {
