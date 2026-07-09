@@ -2,8 +2,10 @@
 
 import {
   Bell,
+  CheckCircle2,
   Eye,
   EyeOff,
+  Flashlight,
   Home,
   Loader2,
   MessageCircle,
@@ -12,6 +14,7 @@ import {
   Settings,
   Share,
   Smartphone,
+  Sparkles,
   UserCircle,
   X,
 } from 'lucide-react';
@@ -198,6 +201,7 @@ export function MobilePwaApp() {
   const [installStandalone, setInstallStandalone] = useState(false);
   const [canPromptInstall, setCanPromptInstall] = useState(false);
   const [installHelpOpen, setInstallHelpOpen] = useState(false);
+  const [authScreenOpen, setAuthScreenOpen] = useState(false);
   const autoSkipTimersRef = useRef<Record<string, number>>({});
   const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
   const zaloAccountRef = useRef<ZaloAccount>(defaultZaloAccount);
@@ -234,6 +238,7 @@ export function MobilePwaApp() {
     setApiBaseUrl((localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL).replace(/\/+$/, ''));
     const savedToken = localStorage.getItem(TOKEN_KEY) || '';
     setTokenState(savedToken);
+    setAuthScreenOpen(Boolean(savedToken));
     setLinked(false);
     const savedZaloAccount = readSavedZaloAccount();
     setZaloAccountState(savedZaloAccount);
@@ -845,6 +850,21 @@ export function MobilePwaApp() {
   }
 
   if (!loggedIn) {
+    if (!authScreenOpen) {
+      return (
+        <LandingPage
+          onLogin={() => {
+            setAuthMode('login');
+            setAuthScreenOpen(true);
+          }}
+          onRegister={() => {
+            setAuthMode('register');
+            setAuthScreenOpen(true);
+          }}
+        />
+      );
+    }
+
     return (
       <AuthGate
         authMode={authMode}
@@ -859,6 +879,7 @@ export function MobilePwaApp() {
         onDismissInstallHint={dismissInstallHint}
         onOpenInstallHelp={() => setInstallHelpOpen(true)}
         onPromptInstall={promptInstall}
+        onBackToHome={() => setAuthScreenOpen(false)}
         onLogin={handleAuth}
       />
     );
@@ -1019,6 +1040,169 @@ export function MobilePwaApp() {
   );
 }
 
+function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: () => void}) {
+  const features = [
+    {
+      icon: Flashlight,
+      title: 'Canh tin nhanh',
+      body: 'Theo dõi nhóm Zalo đã chọn, lọc đúng tin đặt xe và đưa tin mới lên đầu để bạn xử lý kịp thời.',
+      points: ['Lọc theo từ khóa', 'Bỏ qua tin trùng', 'Lịch sử nhận tin'],
+    },
+    {
+      icon: Sparkles,
+      title: 'Tự động trả lời',
+      body: 'Cài mẫu phản hồi và tự xác nhận khi tin khớp bộ lọc, phù hợp lúc bạn đang chạy xe hoặc bận.',
+      points: ['Mẫu trả lời riêng', 'Tự bỏ qua theo giây', 'Bật tắt theo nhu cầu'],
+    },
+  ];
+
+  const plans = [
+    {name: 'Cơ bản', price: 'Dùng thử', details: ['Làm quen quy trình', 'Theo dõi nhóm đã chọn']},
+    {name: 'Chuyên nghiệp', price: 'Theo gói', details: ['Canh tin liên tục', 'Tự động trả lời', 'Cấu hình bộ lọc']},
+    {name: 'Đội xe', price: 'Liên hệ', details: ['Hỗ trợ thiết lập', 'Tối ưu theo quy trình riêng']},
+  ];
+
+  return (
+    <div className="landing-page">
+      <header className="landing-nav">
+        <a className="landing-brand" href="#top" aria-label="Canh Me">
+          <span className="brand-mark">CM</span>
+          <strong>Canh Me</strong>
+        </a>
+        <nav>
+          <a href="#features">Tính năng</a>
+          <a href="#pricing">Bảng giá</a>
+          <a href="#qa">Hỏi đáp</a>
+        </nav>
+        <button className="landing-login" type="button" onClick={onLogin}>
+          Đăng nhập
+        </button>
+      </header>
+
+      <main className="landing-main" id="top">
+        <section className="landing-hero">
+          <div className="landing-copy">
+            <span className="landing-pill">PWA canh tin Zalo cho dịch vụ xe</span>
+            <h1>Tự động hóa tin nhắn Zalo cho dịch vụ xe của bạn</h1>
+            <p>
+              Canh tin đặt xe, lọc đúng nhóm cần theo dõi và phản hồi nhanh hơn để không bỏ lỡ cuốc xe quan trọng.
+            </p>
+            <div className="landing-actions">
+              <button className="landing-primary" type="button" onClick={onRegister}>
+                Đăng ký dùng thử
+              </button>
+              <a className="landing-secondary" href="#features">
+                Xem tính năng
+              </a>
+            </div>
+          </div>
+
+          <div className="landing-preview" aria-label="Giao diện ứng dụng Canh Me">
+            <div className="preview-phone">
+              <div className="preview-top">
+                <span>Canh me</span>
+                <small>Đang lắng nghe</small>
+              </div>
+              <div className="preview-card active">
+                <strong>Khách cần xe đi sân bay</strong>
+                <span>Nhóm: Xe ghép Hà Nội</span>
+                <button type="button">Xác nhận</button>
+              </div>
+              <div className="preview-card">
+                <strong>Tìm xe 4 chỗ đi tỉnh</strong>
+                <span>Tự bỏ qua sau 30s</span>
+              </div>
+              <div className="preview-settings">
+                <span>Bộ lọc: đón, trả, đi, km</span>
+                <span>Tự động trả lời: bật</span>
+              </div>
+            </div>
+            <div className="preview-badge">
+              <CheckCircle2 size={20} />
+              <span>Phản hồi dưới 1 giây</span>
+            </div>
+          </div>
+        </section>
+
+        <section className="landing-section" id="features">
+          <div className="landing-section-head">
+            <h2>Tính năng tối ưu cho tài xế</h2>
+            <p>Giảm thao tác thủ công khi vừa theo dõi nhóm, vừa cần phản hồi khách thật nhanh.</p>
+          </div>
+          <div className="landing-feature-grid">
+            {features.map((feature) => {
+              const Icon = feature.icon;
+              return (
+                <article className="landing-card" key={feature.title}>
+                  <span className="landing-icon">
+                    <Icon size={26} />
+                  </span>
+                  <h3>{feature.title}</h3>
+                  <p>{feature.body}</p>
+                  <ul>
+                    {feature.points.map((point) => (
+                      <li key={point}>
+                        <CheckCircle2 size={17} />
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="landing-section" id="pricing">
+          <div className="landing-section-head">
+            <h2>Bảng giá linh hoạt</h2>
+            <p>Chọn gói theo mức sử dụng. Phần thanh toán/kích hoạt sẽ được xử lý trong tài khoản hoặc Mini App.</p>
+          </div>
+          <div className="landing-price-grid">
+            {plans.map((plan, index) => (
+              <article className={`landing-price-card ${index === 1 ? 'featured' : ''}`} key={plan.name}>
+                {index === 1 && <span className="landing-popular">Phù hợp nhất</span>}
+                <h3>{plan.name}</h3>
+                <strong>{plan.price}</strong>
+                <ul>
+                  {plan.details.map((detail) => (
+                    <li key={detail}>
+                      <CheckCircle2 size={16} />
+                      {detail}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" onClick={index === 2 ? onLogin : onRegister}>
+                  {index === 2 ? 'Liên hệ tư vấn' : 'Bắt đầu'}
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="landing-section landing-qa" id="qa">
+          <div className="landing-section-head">
+            <h2>Câu hỏi thường gặp</h2>
+          </div>
+          <details open>
+            <summary>Có cần cài app riêng không?</summary>
+            <p>Không bắt buộc. Web hiện tại là PWA, bạn có thể thêm ra màn hình chính trên điện thoại.</p>
+          </details>
+          <details>
+            <summary>Đăng nhập ở đâu?</summary>
+            <p>Bấm Đăng nhập hoặc Đăng ký dùng thử ở đầu trang. Màn login sẽ mở sau Home Page này.</p>
+          </details>
+        </section>
+      </main>
+
+      <footer className="landing-footer">
+        <strong>Canh Me</strong>
+        <span>Giải pháp canh tin Zalo cho dịch vụ xe.</span>
+      </footer>
+    </div>
+  );
+}
+
 function AuthGate({
   authMode,
   canPromptInstall,
@@ -1032,6 +1216,7 @@ function AuthGate({
   onDismissInstallHint,
   onOpenInstallHelp,
   onPromptInstall,
+  onBackToHome,
   onLogin,
 }: {
   authMode: AuthMode;
@@ -1046,6 +1231,7 @@ function AuthGate({
   onDismissInstallHint: () => void;
   onOpenInstallHelp: () => void;
   onPromptInstall: () => void;
+  onBackToHome: () => void;
   onLogin: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const isRegister = authMode === 'register';
@@ -1061,6 +1247,9 @@ function AuthGate({
             <small>Lang nghe nhom Zalo</small>
           </span>
         </div>
+        <button className="auth-back-button" type="button" onClick={onBackToHome}>
+          ← Trang chủ
+        </button>
         {showInstallShortcutButton && (
           <button className="auth-install-button" type="button" aria-label="Thêm shortcut vào màn hình" onClick={onOpenInstallHelp}>
             <Smartphone size={21} />
