@@ -1044,35 +1044,36 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
   const features = [
     {
       icon: Flashlight,
-      title: 'Nhắn tin nhanh',
-      body: 'Gửi ngay thông tin giá cước, biển số xe và thời gian đón chỉ với một cú chạm. Không cần gõ lại nội dung khi đang di chuyển.',
-      points: ['Mẫu tin nhắn tùy chỉnh', 'Phím tắt thông minh'],
+      title: 'Canh đúng nhóm Zalo',
+      body: 'Liên kết Zalo bằng QR, đồng bộ danh sách nhóm và chỉ bật canh những nhóm có khách đặt xe thật sự quan trọng.',
+      points: ['Chọn nhóm cần theo dõi', 'Đổi tài khoản Zalo vẫn giữ cấu hình'],
     },
     {
       icon: Sparkles,
-      title: 'Tự động trả lời',
-      body: 'Tự động xác nhận cuốc xe khi bạn đang bận hoặc đang lái xe. Giữ chân khách hàng 24/7 một cách chuyên nghiệp.',
-      points: ['Nhận diện ý định đặt xe', 'Lịch trình trả lời linh hoạt'],
+      title: 'Lọc tin đặt xe và phản hồi nhanh',
+      body: 'Tin mới được lọc theo từ khóa như đón, trả, đi, km và loại bớt các tin đã nhận, full, hủy để giảm nhiễu.',
+      points: ['Xác nhận bằng mẫu trả lời', 'Tự bỏ qua sau số giây cấu hình'],
     },
   ];
 
   const plans = [
-    {name: 'Basic', price: '199.000', suffix: '/tháng', details: ['100 tin nhắn nhanh/ngày', 'Trả lời tự động cơ bản']},
-    {name: 'Professional', price: '499.000', suffix: '/tháng', details: ['Không giới hạn tin nhắn nhanh', 'AI trả lời tự động thông minh', 'Quản lý nhiều tài khoản Zalo']},
-    {name: 'Enterprise', price: 'Liên hệ', suffix: '', details: ['API tích hợp riêng', 'Hỗ trợ ưu tiên 24/7']},
+    {name: 'Trial', price: 'Dùng thử', suffix: '', details: ['Tạo tài khoản miễn phí', 'Làm quen giao diện và cấu hình']},
+    {name: 'Canh Me Pro', price: 'Theo gói', suffix: '', details: ['Mở lắng nghe tin nhắn', 'Thông báo và xác nhận nhanh', 'Lưu lịch sử cuốc đã nhận']},
+    {name: 'Đội xe', price: 'Liên hệ', suffix: '', details: ['Tư vấn cấu hình nhóm', 'Hỗ trợ thiết lập gói và thanh toán']},
   ];
 
   return (
     <div className="landing-page">
       <header className="landing-nav">
-        <a className="landing-brand" href="#top" aria-label="ZaloAuto">
-          <strong>ZaloAuto</strong>
+        <a className="landing-brand" href="#top" aria-label="Canh Me">
+          <strong>Canh Me</strong>
         </a>
         <nav>
-          <a href="#features">Features</a>
-          <a href="#pricing">Pricing</a>
-          <a href="#qa">Q&amp;A</a>
-          <a href="#contact">Contact</a>
+          <a href="#problem">Vấn đề</a>
+          <a href="#features">Tính năng</a>
+          <a href="#workflow">Quy trình</a>
+          <a href="#pricing">Gói dùng</a>
+          <a href="#contact">Liên hệ</a>
         </nav>
         <div className="landing-nav-actions">
           <button className="landing-login ghost" type="button" onClick={onLogin}>
@@ -1087,17 +1088,17 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
       <main className="landing-main" id="top">
         <section className="landing-hero">
           <div className="landing-copy">
-            <span className="landing-pill">#1 Zalo Automation for Transport</span>
-            <h1>Tự động hóa tin nhắn Zalo cho dịch vụ xe của bạn</h1>
+            <span className="landing-pill">PWA canh tin Zalo cho dịch vụ xe</span>
+            <h1>Canh tin đặt xe trong nhóm Zalo nhanh hơn, ít bỏ lỡ hơn</h1>
             <p>
-              Trả lời khách hàng ngay lập tức, không bỏ lỡ cuốc xe nào với tính năng nhắn tin nhanh và tự động trả lời chuyên nghiệp.
+              Canh Me giúp tài xế và dịch vụ xe theo dõi nhóm Zalo, lọc đúng tin có nhu cầu đi xe, thông báo tức thời và phản hồi bằng mẫu xác nhận đã cấu hình.
             </p>
             <div className="landing-actions">
               <button className="landing-primary" type="button" onClick={onRegister}>
-                Đăng ký dùng thử miễn phí
+                Đăng ký dùng thử
               </button>
               <a className="landing-secondary" href="#features">
-                Xem Demo
+                Xem cách hoạt động
               </a>
             </div>
           </div>
@@ -1110,17 +1111,47 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             <div className="landing-speed-card">
               <CheckCircle2 size={20} />
               <span>
-                <small>Tốc độ phản hồi</small>
-                <strong>&lt; 1 giây</strong>
+                <small>Luồng chính</small>
+                <strong>Canh - Lọc - Xác nhận</strong>
               </span>
             </div>
           </div>
         </section>
 
+        <section className="landing-proof-strip" aria-label="Điểm mạnh sản phẩm">
+          <div>
+            <strong>3 bước</strong>
+            <span>Liên kết Zalo, chọn nhóm, bắt đầu canh tin.</span>
+          </div>
+          <div>
+            <strong>30 giây</strong>
+            <span>Tự bỏ qua tin nếu bạn không thao tác.</span>
+          </div>
+          <div>
+            <strong>QR</strong>
+            <span>Thanh toán và gửi biên lai để admin kích hoạt gói.</span>
+          </div>
+        </section>
+
+        <section className="landing-section landing-problem" id="problem">
+          <div className="landing-section-head">
+            <h2>Vấn đề của tài xế chạy nhóm Zalo</h2>
+            <p>Nhóm đông, tin trôi nhanh, nhiều người cùng nhận khách. Chỉ chậm vài giây là có thể mất một cuốc xe tốt.</p>
+          </div>
+          <div className="landing-problem-grid">
+            {['Tin đặt xe bị lẫn trong tin trao đổi, hủy, full hoặc đã nhận.', 'Vừa lái xe vừa đọc nhóm và gõ trả lời gây mất tập trung.', 'Không có lịch sử rõ ràng để xem lại cuốc nào đã xác nhận.'].map((item) => (
+              <article key={item}>
+                <CheckCircle2 size={20} />
+                <p>{item}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
         <section className="landing-section" id="features">
           <div className="landing-section-head">
-            <h2>Tính năng tối ưu cho tài xế</h2>
-            <p>Chúng tôi hiểu áp lực của việc vừa lái xe vừa nhận khách. ZaloAuto giúp bạn giải quyết điều đó một cách an toàn.</p>
+            <h2>Tính năng đúng với nghiệp vụ Canh Me</h2>
+            <p>Tập trung vào việc không bỏ lỡ tin đặt xe, thao tác nhanh và quản lý gói sử dụng rõ ràng.</p>
           </div>
           <div className="landing-feature-grid">
             {features.map((feature) => {
@@ -1146,10 +1177,31 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           </div>
         </section>
 
+        <section className="landing-section landing-workflow" id="workflow">
+          <div className="landing-section-head">
+            <h2>Quy trình sử dụng</h2>
+            <p>Home Page nên nói rõ người dùng sẽ làm gì sau khi đăng ký, để họ hiểu app không phải chatbot marketing đại trà.</p>
+          </div>
+          <div className="landing-workflow-grid">
+            {[
+              ['1', 'Đăng ký bằng số điện thoại', 'Tài khoản bắt đầu ở trạng thái trial, sau đó có thể nâng cấp gói để mở lắng nghe.'],
+              ['2', 'Liên kết Zalo bằng QR', 'App tạo QR đăng nhập Zalo và đồng bộ danh sách nhóm thật về tài khoản.'],
+              ['3', 'Chọn nhóm cần canh', 'Bật canh cho nhóm có khách, tắt nhóm nhiễu để feed chỉ còn tin đáng xử lý.'],
+              ['4', 'Lọc tin và xác nhận', 'Tin khớp từ khóa hiển thị nổi bật, có nút xác nhận, tự bỏ qua và lưu lịch sử.'],
+            ].map(([step, title, body]) => (
+              <article key={step}>
+                <span>{step}</span>
+                <h3>{title}</h3>
+                <p>{body}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
         <section className="landing-section" id="pricing">
           <div className="landing-section-head">
-            <h2>Bảng giá linh hoạt</h2>
-            <p>Chọn gói dịch vụ phù hợp với quy mô kinh doanh vận tải của bạn.</p>
+            <h2>Gói dùng và kích hoạt</h2>
+            <p>Trial dùng để làm quen. Khi cần lắng nghe tin nhắn, user chọn gói, chuyển khoản QR và gửi biên lai để admin duyệt.</p>
           </div>
           <div className="landing-price-grid">
             {plans.map((plan, index) => (
@@ -1169,7 +1221,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
                   ))}
                 </ul>
                 <button type="button" onClick={index === 2 ? onLogin : onRegister}>
-                  {index === 0 ? 'Bắt đầu ngay' : index === 1 ? 'Chọn gói Professional' : 'Liên hệ tư vấn'}
+                  {index === 0 ? 'Tạo tài khoản' : index === 1 ? 'Nâng cấp gói' : 'Liên hệ tư vấn'}
                 </button>
               </article>
             ))}
@@ -1181,16 +1233,16 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             <h2>Câu hỏi thường gặp</h2>
           </div>
           <details open>
-            <summary>Công cụ này có an toàn cho tài khoản Zalo của tôi không?</summary>
-            <p>ZaloAuto được thiết kế để hỗ trợ quy trình phản hồi và theo dõi tin nhắn, không yêu cầu bạn chia sẻ mật khẩu công khai cho bên thứ ba.</p>
+            <summary>Canh Me có tự động nhận mọi tin trong nhóm không?</summary>
+            <p>Không. Bạn chọn nhóm cần theo dõi và cấu hình bộ lọc từ khóa. Tin không khớp hoặc chứa từ khóa loại trừ sẽ được bỏ qua.</p>
           </details>
           <details>
-            <summary>Tôi có cần cài đặt phần mềm phức tạp không?</summary>
-            <p>Không. Bạn có thể dùng trực tiếp trên trình duyệt web hoặc thêm PWA ra màn hình chính trên điện thoại.</p>
+            <summary>Trial có lắng nghe tin nhắn không?</summary>
+            <p>Trial dùng để đăng ký và làm quen. Quyền lắng nghe/thông báo được mở theo gói active do admin kích hoạt.</p>
           </details>
           <details>
-            <summary>Hệ thống có hỗ trợ quản lý nhiều tài xế không?</summary>
-            <p>Có thể mở rộng theo gói Enterprise, phù hợp cho đội xe cần hỗ trợ thiết lập và quy trình riêng.</p>
+            <summary>Thanh toán hiện xử lý thế nào?</summary>
+            <p>Hiện flow chính là QR chuyển khoản và gửi biên lai. Admin kiểm tra biên lai rồi kích hoạt gói cho tài khoản.</p>
           </details>
         </section>
 
@@ -1198,7 +1250,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           <div className="landing-contact-panel">
             <div>
               <h2>Liên hệ với chúng tôi</h2>
-              <p>Bạn cần hỗ trợ kỹ thuật hoặc muốn tìm hiểu thêm về các tính năng nâng cao? Để lại thông tin để được tư vấn.</p>
+              <p>Bạn chạy xe dịch vụ, xe ghép hoặc quản lý nhóm tài xế? Để lại thông tin để được tư vấn cách cấu hình nhóm, từ khóa và gói dùng phù hợp.</p>
               <div className="landing-contact-lines">
                 <span>090 123 4567</span>
                 <span>support@zaloauto.vn</span>
@@ -1225,8 +1277,8 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
 
       <footer className="landing-footer">
         <div>
-          <strong>ZaloAuto</strong>
-          <span>Giải pháp tự động hóa tin nhắn chuyên nghiệp cho ngành vận tải Việt Nam.</span>
+          <strong>Canh Me</strong>
+          <span>Giải pháp canh tin Zalo, lọc tin đặt xe và phản hồi nhanh cho dịch vụ xe.</span>
         </div>
         <nav>
           <a href="#top">Driver Portal</a>
