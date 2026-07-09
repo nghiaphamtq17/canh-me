@@ -2,8 +2,24 @@ import type {Metadata, Viewport} from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Canh Me',
-  description: 'PWA Canh Me cho iOS và Android',
+  metadataBase: new URL('https://zalo-nhanh.online'),
+  title: {
+    default: 'Canh Me - Canh tin Zalo cho tài xế dịch vụ xe',
+    template: '%s | Canh Me',
+  },
+  description:
+    'Canh Me giúp tài xế và dịch vụ xe canh tin đặt xe trong nhóm Zalo, lọc từ khóa, thông báo nhanh, xác nhận bằng mẫu và lưu lịch sử cuốc.',
+  keywords: [
+    'canh tin Zalo',
+    'lọc tin đặt xe',
+    'nhóm Zalo tài xế',
+    'xe ghép',
+    'dịch vụ xe',
+    'PWA tài xế',
+  ],
+  alternates: {
+    canonical: '/',
+  },
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
@@ -14,13 +30,28 @@ export const metadata: Metadata = {
     apple: '/icons/icon-180.png',
     icon: '/icons/icon-180.png',
   },
+  openGraph: {
+    title: 'Canh Me - Canh tin Zalo cho tài xế dịch vụ xe',
+    description:
+      'Theo dõi nhóm Zalo, lọc đúng tin đặt xe, phản hồi nhanh và lưu lịch sử cuốc đã nhận.',
+    locale: 'vi_VN',
+    siteName: 'Canh Me',
+    type: 'website',
+    url: 'https://zalo-nhanh.online',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Canh Me - Canh tin Zalo cho tài xế dịch vụ xe',
+    description:
+      'Theo dõi nhóm Zalo, lọc đúng tin đặt xe, phản hồi nhanh và lưu lịch sử cuốc đã nhận.',
+  },
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#0c1116',
+  themeColor: '#f7f9fb',
 };
 
 export default function RootLayout({children}: Readonly<{children: React.ReactNode}>) {

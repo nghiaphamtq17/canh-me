@@ -588,6 +588,71 @@ button {
   background: #ffffff;
 }
 
+.landing-blog-grid,
+.post-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.landing-blog-card,
+.post-card {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+  border: 1px solid #dfe7f0;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.landing-blog-card h3,
+.post-card h2 {
+  color: #111827;
+  font-size: 21px;
+  line-height: 1.25;
+}
+
+.landing-blog-card p,
+.post-card p {
+  color: #5f6d7a;
+  line-height: 1.6;
+}
+
+.post-meta {
+  color: #0052cc !important;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.landing-read-more,
+.landing-all-posts,
+.content-back-link {
+  width: fit-content;
+  color: #0052cc;
+  font-weight: 900;
+  text-decoration: none;
+}
+
+.landing-all-posts {
+  display: block;
+  margin: 24px auto 0;
+}
+
+.post-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.post-tags span {
+  padding: 5px 9px;
+  border-radius: 999px;
+  color: #0052cc;
+  background: rgba(0, 82, 204, 0.09);
+  font-size: 12px;
+  font-weight: 850;
+}
+
 .landing-qa {
   max-width: 860px;
 }
@@ -720,6 +785,71 @@ button {
   font-size: 13px;
   font-weight: 900;
   cursor: pointer;
+}
+
+.content-page {
+  display: block;
+  width: 100%;
+  min-height: 100svh;
+  margin: 0 auto;
+  overflow: visible;
+  padding: 48px clamp(16px, 5vw, 48px) 80px;
+  color: #17202a;
+  background: #f7f9fb;
+}
+
+.content-page > * {
+  max-width: 1000px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.content-hero {
+  display: grid;
+  gap: 16px;
+  max-width: 780px;
+  margin-bottom: 34px;
+}
+
+.content-hero h1 {
+  color: #111827;
+  font-size: clamp(38px, 5vw, 58px);
+  line-height: 1.04;
+}
+
+.content-hero p {
+  color: #5f6d7a;
+  font-size: 18px;
+  line-height: 1.65;
+}
+
+.post-list {
+  grid-template-columns: 1fr;
+}
+
+.article-page {
+  max-width: 820px;
+}
+
+.article-body {
+  display: grid;
+  gap: 34px;
+}
+
+.article-body section {
+  display: grid;
+  gap: 14px;
+}
+
+.article-body h2 {
+  color: #111827;
+  font-size: 28px;
+}
+
+.article-body p {
+  color: #334155;
+  font-size: 18px;
+  line-height: 1.75;
 }
 
 .phone-frame {
@@ -2052,6 +2182,7 @@ h3 {
   .landing-hero,
   .landing-feature-grid,
   .landing-price-grid,
+  .landing-blog-grid,
   .landing-problem-grid,
   .landing-workflow-grid,
   .landing-proof-strip {

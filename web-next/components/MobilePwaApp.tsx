@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import {FormEvent, useEffect, useMemo, useRef, useState} from 'react';
+import {featuredPosts} from '@/lib/posts';
 
 const DEFAULT_API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL || 'https://zalo-nhanh.online';
@@ -1073,6 +1074,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           <a href="#features">Tính năng</a>
           <a href="#workflow">Quy trình</a>
           <a href="#pricing">Gói dùng</a>
+          <a href="#blog">Bài viết</a>
           <a href="#contact">Liên hệ</a>
         </nav>
         <div className="landing-nav-actions">
@@ -1244,6 +1246,32 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             <summary>Thanh toán hiện xử lý thế nào?</summary>
             <p>Hiện flow chính là QR chuyển khoản và gửi biên lai. Admin kiểm tra biên lai rồi kích hoạt gói cho tài khoản.</p>
           </details>
+        </section>
+
+        <section className="landing-section landing-blog-preview" id="blog">
+          <div className="landing-section-head">
+            <h2>Bài viết hướng dẫn</h2>
+            <p>Nội dung SEO tập trung vào đúng nhu cầu tìm kiếm: canh tin Zalo, lọc tin đặt xe và tối ưu phản hồi cho tài xế.</p>
+          </div>
+          <div className="landing-blog-grid">
+            {featuredPosts.map((post) => (
+              <article className="landing-blog-card" key={post.slug}>
+                <p className="post-meta">
+                  {new Date(post.publishedAt).toLocaleDateString('vi-VN')} · {post.readingMinutes} phút đọc
+                </p>
+                <h3>
+                  <a href={`/bai-viet/${post.slug}`}>{post.title}</a>
+                </h3>
+                <p>{post.description}</p>
+                <a className="landing-read-more" href={`/bai-viet/${post.slug}`}>
+                  Đọc bài viết
+                </a>
+              </article>
+            ))}
+          </div>
+          <a className="landing-all-posts" href="/bai-viet">
+            Xem tất cả bài viết
+          </a>
         </section>
 
         <section className="landing-section landing-contact" id="contact">
