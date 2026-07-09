@@ -501,12 +501,12 @@ export function MobilePwaApp({
     else setLinkStatus('Chưa liên kết Zalo.');
   }
 
-  async function zaloFetch(path: string, options: RequestInit = {}) {
+  async function zaloFetch(path: string, options: RequestInit = {}, authToken = token) {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...((options.headers as Record<string, string>) || {}),
     };
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const response = await fetch(path, {...options, headers});
     const text = await response.text();
     const data = text ? JSON.parse(text) : null;
@@ -567,6 +567,10 @@ export function MobilePwaApp({
       if (savedZaloAccount.id && savedZaloAccount.id !== 'default') {
         setZaloAccountState(savedZaloAccount);
         await loadStoredZaloGroups(savedZaloAccount, authToken);
+      }
+      if (me && canListenForMessages(me)) {
+        const restoredState = await zaloFetch('/api/zalo/restore', {method: 'POST'}, authToken).catch(() => null);
+        if (restoredState) applyZaloLinkState(restoredState);
       }
     } finally {
       setLoadingText('');

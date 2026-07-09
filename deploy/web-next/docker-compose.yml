@@ -8,6 +8,13 @@ services:
       NODE_ENV: production
       PORT: 5175
       HOSTNAME: 0.0.0.0
+      BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://backend:4000}
       NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-}
     ports:
-      - "5175:5175"
+      - "127.0.0.1:5175:5175"
+    networks:
+      - canh-me-backend
+
+networks:
+  canh-me-backend:
+    external: true

@@ -20,7 +20,7 @@ services:
       PORT: 4000
       MONGODB_URI: mongodb://mongo:27017/canh-me
     ports:
-      - "4000:4000"
+      - "127.0.0.1:4000:4000"
     depends_on:
       - mongo
     networks:
@@ -31,3 +31,4 @@ volumes:
 
 networks:
   canh-me-backend:
+    name: canh-me-backend

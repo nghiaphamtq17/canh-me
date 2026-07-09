@@ -103,6 +103,7 @@ jobs:
 
             test -f web-next/deploy-bundle/server.js
             mkdir -p deploy/web-next
+            docker network create canh-me-backend >/dev/null 2>&1 || true
             WEB_NEXT_ENV_VALUE="${WEB_NEXT_ENV:-}"
             case "$WEB_NEXT_ENV_VALUE" in
               "http://180.93.113.137"|"https://canh-me.vercel.app")

@@ -5,5 +5,5 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
-  return NextResponse.json(unlinkZaloSession(request.headers.get('authorization')));
+  return NextResponse.json(await unlinkZaloSession(request.headers.get('authorization')));
 }

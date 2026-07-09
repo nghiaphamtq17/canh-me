@@ -7,6 +7,7 @@ import {PaymentReceiptsModule} from './payment-receipts/payment-receipts.module'
 import {SettingsModule} from './settings/settings.module';
 import {UsersModule} from './users/users.module';
 import {ZaloGroupsModule} from './zalo-groups/zalo-groups.module';
+import {ZaloSessionsModule} from './zalo-sessions/zalo-sessions.module';
 import {AdminModule} from './admin/admin.module';
 import {RideHistoryModule} from './ride-history/ride-history.module';
 import {SubscriptionPlansModule} from './subscription-plans/subscription-plans.module';
@@ -36,6 +37,7 @@ import {SubscriptionUsageModule} from './subscription-usage/subscription-usage.m
     AuthModule,
     SettingsModule,
     ZaloGroupsModule,
+    ZaloSessionsModule,
     RideHistoryModule,
     SubscriptionPlansModule,
     SubscriptionUsageModule,

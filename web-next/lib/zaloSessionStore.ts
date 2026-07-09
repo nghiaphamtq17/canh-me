@@ -1,5 +1,6 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {LoginQRCallbackEventType, ThreadType, Zalo} from 'zca-js';
+import {backendFetch} from './backendApi';
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0';
@@ -33,6 +34,21 @@ type ZaloSession = {
   sessionId: string;
   startedAt: number;
   status: ZaloSessionStatus;
+};
+
+type ZaloCredentials = {
+  cookie: unknown[];
+  imei: string;
+  language?: string;
+  userAgent: string;
+};
+
+type StoredZaloCredentials = {
+  credentials?: ZaloCredentials;
+  hasCredentials?: boolean;
+  zaloAccountAvatar?: string;
+  zaloAccountId?: string;
+  zaloAccountName?: string;
 };
 
 export type ZaloEvent = {
@@ -145,9 +161,12 @@ export function getZaloSession(authHeader: string | null) {
   return publicSession(sessions.get(getSessionKey(authHeader)));
 }
 
-export function unlinkZaloSession(authHeader: string | null) {
+export async function unlinkZaloSession(authHeader: string | null) {
   const key = getSessionKey(authHeader);
   sessions.delete(key);
+  if (authHeader) {
+    await backendFetch('/zalo-session', authHeader, {method: 'DELETE'}).catch(() => undefined);
+  }
   emitZaloEvent(key, 'zalo:status', publicSession(undefined));
   return publicSession(undefined);
 }
@@ -173,11 +192,11 @@ export function startZaloQrSession(authHeader: string | null) {
   sessions.set(key, session);
   emitSessionStatus(key, session);
 
-  void runLoginQr(session, key);
+  void runLoginQr(session, key, authHeader);
   return publicSession(session);
 }
 
-async function runLoginQr(session: ZaloSession, key: string) {
+async function runLoginQr(session: ZaloSession, key: string, authHeader: string | null) {
   try {
     const zalo = new Zalo({
       apiVersion: 671,
@@ -232,6 +251,10 @@ async function runLoginQr(session: ZaloSession, key: string) {
             language: 'vi',
             userAgent: event.data?.userAgent || USER_AGENT,
           };
+          void saveZaloCredentials(authHeader, current).catch((error) => {
+            current.error = error instanceof Error ? error.message : String(error);
+            emitSessionStatus(key, current);
+          });
           emitSessionStatus(key, current);
           emitZaloEvent(key, 'zalo:finalizing', publicSession(current));
         }
@@ -253,6 +276,7 @@ async function runLoginQr(session: ZaloSession, key: string) {
     current.api = api;
     current.status = 'logged_in';
     current.timings.loginResolved = Date.now();
+    void saveZaloCredentials(authHeader, current).catch(() => undefined);
     emitSessionStatus(key, current);
     emitZaloEvent(key, 'zalo:logged_in', publicSession(current));
     void prepareLoggedInSession(current, key);
@@ -262,6 +286,81 @@ async function runLoginQr(session: ZaloSession, key: string) {
     current.status = 'error';
     current.error = error instanceof Error ? error.message : String(error);
     emitSessionStatus(key, current);
+  }
+}
+
+async function saveZaloCredentials(authHeader: string | null, session: ZaloSession) {
+  if (!authHeader || !session.credentials) return;
+  await backendFetch('/zalo-session', authHeader, {
+    method: 'PUT',
+    body: JSON.stringify({
+      credentials: session.credentials,
+      zaloAccountAvatar: session.scannedUser?.avatar || '',
+      zaloAccountId: session.scannedUser?.id || session.scannedUser?.displayName || 'default',
+      zaloAccountName: session.scannedUser?.displayName || '',
+    }),
+  });
+}
+
+export async function restoreZaloSession(authHeader: string | null) {
+  const key = getSessionKey(authHeader);
+  const current = sessions.get(key);
+  if (current?.status === 'logged_in') return publicSession(current);
+
+  const stored = await backendFetch<StoredZaloCredentials>(
+    '/zalo-session/credentials',
+    authHeader,
+  ).catch(() => null);
+  if (!stored?.hasCredentials || !stored.credentials) {
+    return publicSession(current);
+  }
+
+  const session: ZaloSession = {
+    credentials: stored.credentials,
+    groups: current?.groups || [],
+    messages: current?.messages || [],
+    scannedUser: {
+      avatar: stored.zaloAccountAvatar || '',
+      displayName: stored.zaloAccountName || '',
+      id: stored.zaloAccountId || 'default',
+    },
+    sessionId: randomUUID(),
+    startedAt: Date.now(),
+    status: 'finalizing',
+    timings: {restoreStart: Date.now()},
+  };
+  sessions.set(key, session);
+  emitSessionStatus(key, session);
+
+  try {
+    const zalo = new Zalo({
+      apiVersion: 671,
+      apiType: 30,
+      checkUpdate: false,
+      logging: false,
+    });
+    session.api = await zalo.login({
+      cookie: stored.credentials.cookie as any,
+      imei: stored.credentials.imei,
+      language: stored.credentials.language || 'vi',
+      userAgent: stored.credentials.userAgent || USER_AGENT,
+    });
+    session.status = 'logged_in';
+    session.timings.loginResolved = Date.now();
+    emitSessionStatus(key, session);
+    emitZaloEvent(key, 'zalo:logged_in', publicSession(session));
+    await backendFetch('/zalo-session/restored', authHeader, {method: 'PATCH'}).catch(() => undefined);
+    void prepareLoggedInSession(session, key);
+    return publicSession(session);
+  } catch (error) {
+    session.status = 'error';
+    session.error = error instanceof Error ? error.message : String(error);
+    emitSessionStatus(key, session);
+    await backendFetch('/zalo-session/restore-error', authHeader, {
+      method: 'PATCH',
+      body: JSON.stringify({error: session.error}),
+    }).catch(() => undefined);
+    return publicSession(session);
   }
 }
 
