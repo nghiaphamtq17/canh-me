@@ -1,10 +1,8 @@
 services:
   web-next:
     build:
-      context: ../../web-next
+      context: ../../web-next/deploy-bundle
       dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://zalo-nhanh.online}
     restart: unless-stopped
     environment:
       NODE_ENV: production

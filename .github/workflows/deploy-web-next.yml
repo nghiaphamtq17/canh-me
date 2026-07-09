@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
+  deploy:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -40,16 +40,34 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Prepare web env
+        env:
+          WEB_NEXT_ENV: ${{ secrets.WEB_NEXT_ENV }}
+        run: |
+          WEB_NEXT_ENV_VALUE="${WEB_NEXT_ENV:-https://zalo-nhanh.online}"
+          case "$WEB_NEXT_ENV_VALUE" in
+            "http://180.93.113.137"|"https://canh-me.vercel.app")
+              WEB_NEXT_ENV_VALUE="https://zalo-nhanh.online"
+              ;;
+          esac
+
+          if printf '%s' "$WEB_NEXT_ENV_VALUE" | grep -q '='; then
+            printf '%s\n' "$WEB_NEXT_ENV_VALUE" > .env.production
+          else
+            printf 'NEXT_PUBLIC_API_BASE_URL=%s\n' "$WEB_NEXT_ENV_VALUE" > .env.production
+          fi
+
       - name: Build
         run: pnpm build
 
-  deploy:
-    needs: verify
-    runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Prepare runtime bundle
+        run: |
+          rm -rf deploy-bundle
+          mkdir -p deploy-bundle/.next
+          cp -R .next/standalone/. deploy-bundle/
+          cp -R .next/static deploy-bundle/.next/static
+          cp -R public deploy-bundle/public
+          cp ../deploy/web-next/Dockerfile.runtime deploy-bundle/Dockerfile
 
       - name: Upload web-next files
         uses: appleboy/scp-action@v0.1.7
@@ -57,7 +75,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
-          source: "web-next,deploy/web-next,deploy/nginx"
+          source: "web-next/deploy-bundle,deploy/web-next,deploy/nginx"
           target: "~/canh-me"
           overwrite: true
 
@@ -81,6 +99,7 @@ jobs:
 
             cd "$APP_DIR"
 
+            test -f web-next/deploy-bundle/server.js
             mkdir -p deploy/web-next
             WEB_NEXT_ENV_VALUE="${WEB_NEXT_ENV:-https://zalo-nhanh.online}"
             case "$WEB_NEXT_ENV_VALUE" in
@@ -96,6 +115,8 @@ jobs:
             fi
 
             docker compose -f deploy/web-next/docker-compose.yml --env-file deploy/web-next/.env up -d --build
+            docker compose -f deploy/web-next/docker-compose.yml --env-file deploy/web-next/.env ps
+            curl -fsS http://127.0.0.1:5175 >/dev/null
 
             if [ -f deploy/nginx/canh-me.conf ]; then
               if ! command -v nginx >/dev/null 2>&1; then
