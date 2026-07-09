@@ -169,7 +169,12 @@ const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
 
 function normalizeApiBaseUrl(value: string) {
   const trimmed = value.trim().replace(/\/+$/, '');
-  if (!trimmed || typeof window === 'undefined') return trimmed;
+  if (typeof window === 'undefined') return trimmed;
+  if (!trimmed) {
+    return ['localhost', '127.0.0.1'].includes(window.location.hostname)
+      ? 'http://zalo-nhanh.online'
+      : '';
+  }
 
   try {
     const url = new URL(trimmed);
