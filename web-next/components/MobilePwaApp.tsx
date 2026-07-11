@@ -37,6 +37,7 @@ type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
 type AuthMode = 'login' | 'register';
 type InstallPlatform = 'android' | 'ios' | 'other';
 type SettingsPage = 'home' | 'notifications' | 'filters' | 'quickActions' | 'autoReply';
+type SettingsPanelKey = Exclude<SettingsPage, 'home'>;
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -238,7 +239,7 @@ export function MobilePwaApp({
   const [toast, setToast] = useState('');
   const [settings, setSettings] = useState<UserSettings>(defaultSettings);
   const [settingsSyncStatus, setSettingsSyncStatus] = useState('');
-  const [settingsPage, setSettingsPage] = useState<SettingsPage>('home');
+  const [expandedSettingsPanels, setExpandedSettingsPanels] = useState<Set<SettingsPanelKey>>(new Set());
   const [autoReplyExpanded, setAutoReplyExpanded] = useState(false);
   const [messageSubTab, setMessageSubTab] = useState<'all' | 'watching' | 'history'>('all');
   const [messageSearch, setMessageSearch] = useState('');
@@ -331,10 +332,6 @@ export function MobilePwaApp({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
-
-  useEffect(() => {
-    if (activeTab !== 'settings') setSettingsPage('home');
-  }, [activeTab]);
 
   useEffect(() => {
     if (activeTab === 'messages' && messageSubTab === 'history' && token && canUseApp) {
@@ -1034,11 +1031,17 @@ export function MobilePwaApp({
         {activeTab === 'settings' && (
           <SettingsScreen
             autoReplyExpanded={autoReplyExpanded}
-            page={settingsPage}
+            expandedPanels={expandedSettingsPanels}
             settings={settings}
             settingsSyncStatus={settingsSyncStatus}
-            onBack={() => setSettingsPage('home')}
-            onOpenPage={setSettingsPage}
+            onTogglePanel={(panel) =>
+              setExpandedSettingsPanels((current) => {
+                const next = new Set(current);
+                if (next.has(panel)) next.delete(panel);
+                else next.add(panel);
+                return next;
+              })
+            }
             onToggleAutoReplyExpanded={() => setAutoReplyExpanded((value) => !value)}
             onUpdateSettings={updateSettings}
           />
@@ -2013,154 +2016,132 @@ function NotificationsScreen({
 
 function SettingsScreen({
   autoReplyExpanded,
-  page,
+  expandedPanels,
   settings,
   settingsSyncStatus,
-  onBack,
-  onOpenPage,
+  onTogglePanel,
   onToggleAutoReplyExpanded,
   onUpdateSettings,
 }: {
   autoReplyExpanded: boolean;
-  page: SettingsPage;
+  expandedPanels: Set<SettingsPanelKey>;
   settings: UserSettings;
   settingsSyncStatus: string;
-  onBack: () => void;
-  onOpenPage: (page: SettingsPage) => void;
+  onTogglePanel: (panel: SettingsPanelKey) => void;
   onToggleAutoReplyExpanded: () => void;
   onUpdateSettings: (settings: Partial<UserSettings>) => void;
 }) {
-  if (page === 'home') {
-    return (
-      <>
-        {settingsSyncStatus && <p className="settings-sync-status">{settingsSyncStatus}</p>}
-        <section className="settings-section">
-          <SettingsMenuRow
-            title="Thông báo"
-            description={`${settings.notifyOnRide ? 'Đẩy TB bật' : 'Đẩy TB tắt'} · ${settings.playRideSound ? getNotificationSoundLabel(settings.notificationSoundType) : 'Tắt âm'}`}
-            onOpen={() => onOpenPage('notifications')}
-          />
-          <SettingsMenuRow
-            title="Lọc thông báo"
-            description={`${settings.filterNotifications ? 'Đang lọc' : 'Không lọc'} · ${settings.includeKeywords.length} hiện · ${settings.excludeKeywords.length} ẩn`}
-            onOpen={() => onOpenPage('filters')}
-          />
-          <SettingsMenuRow
-            title="Hành động nhanh"
-            description={`${settings.autoSkipSeconds}s · ${settings.tapToQuickReceive ? 'Chạm nhận' : 'Chạm tắt'} · ${settings.swipeToReply ? 'Vuốt bật' : 'Vuốt tắt'}`}
-            onOpen={() => onOpenPage('quickActions')}
-          />
-          <SettingsMenuRow
-            title="Tự động trả lời"
-            description={`${settings.autoAccept ? 'Đang bật' : 'Đang tắt'} · ${settings.replyTemplate || 'Chưa có nội dung'}`}
-            onOpen={() => onOpenPage('autoReply')}
-          />
-        </section>
-      </>
-    );
-  }
-
-  const pageTitles: Record<Exclude<SettingsPage, 'home'>, string> = {
-    autoReply: 'Tự động trả lời',
-    filters: 'Lọc thông báo',
-    notifications: 'Thông báo',
-    quickActions: 'Hành động nhanh',
-  };
-
   return (
     <>
       {settingsSyncStatus && <p className="settings-sync-status">{settingsSyncStatus}</p>}
-      <section className="settings-subheader">
-        <button className="secondary-button" type="button" onClick={onBack}>
-          ‹ Quay lại
-        </button>
-        <h2>{pageTitles[page]}</h2>
-      </section>
+      <section className="settings-section settings-accordion">
+        <SettingsPanel
+          title="Thông báo"
+          description={`${settings.notifyOnRide ? 'Đẩy TB bật' : 'Đẩy TB tắt'} · ${settings.playRideSound ? getNotificationSoundLabel(settings.notificationSoundType) : 'Tắt âm'}`}
+          expanded={expandedPanels.has('notifications')}
+          onToggle={() => onTogglePanel('notifications')}>
+          <SettingSwitchRow title="Đẩy TB" infoText="Gửi thông báo tin mới lên thiết bị khi app nhận được nội dung phù hợp." value={settings.notifyOnRide} onValueChange={(value) => onUpdateSettings({notifyOnRide: value})} />
+          <SettingSwitchRow title="Âm báo" infoText="Bật hoặc tắt âm thanh khi có thông báo tin mới." value={settings.playRideSound} onValueChange={(value) => onUpdateSettings({playRideSound: value})} />
+          <ValueSettingRow
+            title="Chọn chuông"
+            value={getNotificationSoundLabel(settings.notificationSoundType)}
+            onPress={() => {
+              const order: NotificationSoundType[] = ['default', 'beep', 'silent', 'custom'];
+              onUpdateSettings({notificationSoundType: order[(order.indexOf(settings.notificationSoundType) + 1) % order.length]});
+            }}
+          />
+          {settings.notificationSoundType === 'custom' && (
+            <label className="settings-field-block">
+              <span>File âm thanh riêng</span>
+              <input value={settings.notificationSoundName} placeholder="Tên file .caf, .aiff hoặc .wav" onChange={(event) => onUpdateSettings({notificationSoundName: event.target.value})} />
+            </label>
+          )}
+          <SettingSwitchRow title="Lọc trùng" infoText="Bỏ qua các tin đã xử lý để tránh báo nhiều lần cùng một nội dung." value={settings.dedupeNotifications} onValueChange={(value) => onUpdateSettings({dedupeNotifications: value})} />
+          <SettingSwitchRow title="Ảnh" infoText="Hiển thị ảnh đính kèm trong tin nhắn nếu có." value={settings.showImagePreview} onValueChange={(value) => onUpdateSettings({showImagePreview: value})} />
+          <SettingSwitchRow title="Tin thoại" infoText="Hiển thị tin nhắn thoại trong danh sách tin." value={settings.showVoiceMessage} onValueChange={(value) => onUpdateSettings({showVoiceMessage: value})} />
+        </SettingsPanel>
 
-      {page === 'notifications' && <section className="settings-section">
-        <SettingSwitchRow title="Đẩy TB" infoText="Gửi thông báo tin mới lên thiết bị khi app nhận được nội dung phù hợp." value={settings.notifyOnRide} onValueChange={(value) => onUpdateSettings({notifyOnRide: value})} />
-        <SettingSwitchRow title="Âm báo" infoText="Bật hoặc tắt âm thanh khi có thông báo tin mới." value={settings.playRideSound} onValueChange={(value) => onUpdateSettings({playRideSound: value})} />
-        <ValueSettingRow
-          title="Chọn chuông"
-          value={getNotificationSoundLabel(settings.notificationSoundType)}
-          onPress={() => {
-            const order: NotificationSoundType[] = ['default', 'beep', 'silent', 'custom'];
-            onUpdateSettings({notificationSoundType: order[(order.indexOf(settings.notificationSoundType) + 1) % order.length]});
-          }}
-        />
-        {settings.notificationSoundType === 'custom' && (
-          <label className="settings-field-block">
-            <span>File âm thanh riêng</span>
-            <input value={settings.notificationSoundName} placeholder="Tên file .caf, .aiff hoặc .wav" onChange={(event) => onUpdateSettings({notificationSoundName: event.target.value})} />
-          </label>
-        )}
-        <SettingSwitchRow title="Lọc trùng" infoText="Bỏ qua các tin đã xử lý để tránh báo nhiều lần cùng một nội dung." value={settings.dedupeNotifications} onValueChange={(value) => onUpdateSettings({dedupeNotifications: value})} />
-        <SettingSwitchRow title="Ảnh" infoText="Hiển thị ảnh đính kèm trong tin nhắn nếu có." value={settings.showImagePreview} onValueChange={(value) => onUpdateSettings({showImagePreview: value})} />
-        <SettingSwitchRow title="Tin thoại" infoText="Hiển thị tin nhắn thoại trong danh sách tin." value={settings.showVoiceMessage} onValueChange={(value) => onUpdateSettings({showVoiceMessage: value})} />
-      </section>}
+        <SettingsPanel
+          title="Lọc thông báo"
+          description={`${settings.filterNotifications ? 'Đang lọc' : 'Không lọc'} · ${settings.includeKeywords.length} hiện · ${settings.excludeKeywords.length} ẩn`}
+          expanded={expandedPanels.has('filters')}
+          onToggle={() => onTogglePanel('filters')}>
+          <SettingSwitchRow title="Lọc TB" strong infoText="Chỉ đẩy thông báo khi tin nhắn khớp nhóm từ khóa bên dưới." value={settings.filterNotifications} onValueChange={(value) => onUpdateSettings({filterNotifications: value})} />
+          <KeywordEditor title="Hiện khi có" infoText="App sẽ báo khi tin nhắn chứa một trong các từ này. Để trống nghĩa là không giới hạn từ khóa hiện." keywords={settings.includeKeywords} placeholder="Thêm từ khóa" onChange={(includeKeywords) => onUpdateSettings({includeKeywords})} />
+          <div className="setting-divider" />
+          <KeywordEditor title="Ẩn khi có" infoText="App sẽ bỏ qua tin nhắn nếu chứa một trong các từ này, dù tin đó khớp nhóm từ khóa hiện." keywords={settings.excludeKeywords} placeholder="Thêm từ khóa" onChange={(excludeKeywords) => onUpdateSettings({excludeKeywords})} />
+        </SettingsPanel>
 
-      {page === 'filters' && <section className="settings-section">
-        <SettingSwitchRow title="Lọc TB" strong infoText="Chỉ đẩy thông báo khi tin nhắn khớp nhóm từ khóa bên dưới." value={settings.filterNotifications} onValueChange={(value) => onUpdateSettings({filterNotifications: value})} />
-        <KeywordEditor title="Hiện khi có" infoText="App sẽ báo khi tin nhắn chứa một trong các từ này. Để trống nghĩa là không giới hạn từ khóa hiện." keywords={settings.includeKeywords} placeholder="Thêm từ khóa" onChange={(includeKeywords) => onUpdateSettings({includeKeywords})} />
-        <div className="setting-divider" />
-        <KeywordEditor title="Ẩn khi có" infoText="App sẽ bỏ qua tin nhắn nếu chứa một trong các từ này, dù tin đó khớp nhóm từ khóa hiện." keywords={settings.excludeKeywords} placeholder="Thêm từ khóa" onChange={(excludeKeywords) => onUpdateSettings({excludeKeywords})} />
-      </section>}
-
-      {page === 'quickActions' && <section className="settings-section">
-        <div className="slider-block">
-          <span>Cỡ chữ thông báo</span>
-          <input type="range" min={12} max={24} step={2} value={settings.notificationFontSize} onChange={(event) => onUpdateSettings({notificationFontSize: Number(event.target.value)})} />
-          <strong>{settings.notificationFontSize}</strong>
-        </div>
-        <ValueSettingRow title="Bỏ qua sau" value={`${settings.autoSkipSeconds}s`} onPress={() => onUpdateSettings({autoSkipSeconds: settings.autoSkipSeconds >= 60 ? 15 : settings.autoSkipSeconds + 15})} />
-        <SettingSwitchRow title="Chạm nhận" infoText="Chạm vào tin nhắn để xác nhận nhanh thay vì phải bấm nút riêng." value={settings.tapToQuickReceive} onValueChange={(value) => onUpdateSettings({tapToQuickReceive: value})} />
-        <SettingSwitchRow title="Vuốt trả lời" value={settings.swipeToReply} onValueChange={(value) => onUpdateSettings({swipeToReply: value})} />
-        <ValueSettingRow title="Vị trí nút" value={settings.buttonPosition} onPress={() => onUpdateSettings({buttonPosition: settings.buttonPosition === 'Bên trái' ? 'Bên phải' : 'Bên trái'})} />
-      </section>}
-
-      {page === 'autoReply' && <section className="settings-section">
-        <SettingSwitchRow title="Tự động nhận" strong infoText="Khi bật, app tự xác nhận tin mới khớp bộ lọc và gửi nội dung trả lời đã cấu hình." value={settings.autoAccept} onValueChange={(value) => onUpdateSettings({autoAccept: value})} />
-        <div className="editable-setting-block">
-          <strong>Nội dung trả lời</strong>
-          <p>Tin nhắn sẽ tự gửi khi bấm “Xác nhận” hoặc khi tự động nhận.</p>
-          <textarea value={settings.replyTemplate} placeholder="Em xác nhận ạ" onChange={(event) => onUpdateSettings({replyTemplate: event.target.value})} />
-        </div>
-        <button className="expand-button" type="button" onClick={onToggleAutoReplyExpanded}>
-          {autoReplyExpanded ? 'Thu gọn⌃' : 'Mở rộng⌄'}
-        </button>
-        {autoReplyExpanded && (
-          <div className="auto-reply-panel">
-            <h3>Tự động trả lời</h3>
-            <p>{settings.autoAccept ? 'Đang bật: tin khớp bộ lọc sẽ tự nhận và gửi trả lời.' : 'Đang tắt: app chỉ hiện card để bạn tự xác nhận.'}</p>
-            <AutoReplySummary label="Nội dung" value={settings.replyTemplate || 'Chưa có nội dung'} />
-            <AutoReplySummary label="Điều kiện" value={settings.filterNotifications ? 'Theo từ khóa lọc TB' : 'Mọi tin từ nhóm đang canh'} />
-            <AutoReplySummary label="Hiệu lực" value={`${settings.autoSkipSeconds}s`} />
-            <AutoReplySummary label="Thao tác nhanh" value={[settings.tapToQuickReceive ? 'Chạm nhận' : '', settings.swipeToReply ? 'Vuốt trả lời' : ''].filter(Boolean).join(' · ') || 'Chưa bật'} />
+        <SettingsPanel
+          title="Hành động nhanh"
+          description={`${settings.autoSkipSeconds}s · ${settings.tapToQuickReceive ? 'Chạm nhận' : 'Chạm tắt'} · ${settings.swipeToReply ? 'Vuốt bật' : 'Vuốt tắt'}`}
+          expanded={expandedPanels.has('quickActions')}
+          onToggle={() => onTogglePanel('quickActions')}>
+          <div className="slider-block">
+            <span>Cỡ chữ thông báo</span>
+            <input type="range" min={12} max={24} step={2} value={settings.notificationFontSize} onChange={(event) => onUpdateSettings({notificationFontSize: Number(event.target.value)})} />
+            <strong>{settings.notificationFontSize}</strong>
           </div>
-        )}
-      </section>}
+          <ValueSettingRow title="Bỏ qua sau" value={`${settings.autoSkipSeconds}s`} onPress={() => onUpdateSettings({autoSkipSeconds: settings.autoSkipSeconds >= 60 ? 15 : settings.autoSkipSeconds + 15})} />
+          <SettingSwitchRow title="Chạm nhận" infoText="Chạm vào tin nhắn để xác nhận nhanh thay vì phải bấm nút riêng." value={settings.tapToQuickReceive} onValueChange={(value) => onUpdateSettings({tapToQuickReceive: value})} />
+          <SettingSwitchRow title="Vuốt trả lời" value={settings.swipeToReply} onValueChange={(value) => onUpdateSettings({swipeToReply: value})} />
+          <ValueSettingRow title="Vị trí nút" value={settings.buttonPosition} onPress={() => onUpdateSettings({buttonPosition: settings.buttonPosition === 'Bên trái' ? 'Bên phải' : 'Bên trái'})} />
+        </SettingsPanel>
 
+        <SettingsPanel
+          title="Tự động trả lời"
+          description={`${settings.autoAccept ? 'Đang bật' : 'Đang tắt'} · ${settings.replyTemplate || 'Chưa có nội dung'}`}
+          expanded={expandedPanels.has('autoReply')}
+          onToggle={() => onTogglePanel('autoReply')}>
+          <SettingSwitchRow title="Tự động nhận" strong infoText="Khi bật, app tự xác nhận tin mới khớp bộ lọc và gửi nội dung trả lời đã cấu hình." value={settings.autoAccept} onValueChange={(value) => onUpdateSettings({autoAccept: value})} />
+          <div className="editable-setting-block">
+            <strong>Nội dung trả lời</strong>
+            <p>Tin nhắn sẽ tự gửi khi bấm “Xác nhận” hoặc khi tự động nhận.</p>
+            <textarea value={settings.replyTemplate} placeholder="Em xác nhận ạ" onChange={(event) => onUpdateSettings({replyTemplate: event.target.value})} />
+          </div>
+          <button className="expand-button" type="button" onClick={onToggleAutoReplyExpanded}>
+            {autoReplyExpanded ? 'Thu gọn⌃' : 'Mở rộng⌄'}
+          </button>
+          {autoReplyExpanded && (
+            <div className="auto-reply-panel">
+              <h3>Tự động trả lời</h3>
+              <p>{settings.autoAccept ? 'Đang bật: tin khớp bộ lọc sẽ tự nhận và gửi trả lời.' : 'Đang tắt: app chỉ hiện card để bạn tự xác nhận.'}</p>
+              <AutoReplySummary label="Nội dung" value={settings.replyTemplate || 'Chưa có nội dung'} />
+              <AutoReplySummary label="Điều kiện" value={settings.filterNotifications ? 'Theo từ khóa lọc TB' : 'Mọi tin từ nhóm đang canh'} />
+              <AutoReplySummary label="Hiệu lực" value={`${settings.autoSkipSeconds}s`} />
+              <AutoReplySummary label="Thao tác nhanh" value={[settings.tapToQuickReceive ? 'Chạm nhận' : '', settings.swipeToReply ? 'Vuốt trả lời' : ''].filter(Boolean).join(' · ') || 'Chưa bật'} />
+            </div>
+          )}
+        </SettingsPanel>
+      </section>
     </>
   );
 }
 
-function SettingsMenuRow({
+function SettingsPanel({
+  children,
   description,
-  onOpen,
+  expanded,
+  onToggle,
   title,
 }: {
+  children: React.ReactNode;
   description: string;
-  onOpen: () => void;
+  expanded: boolean;
+  onToggle: () => void;
   title: string;
 }) {
   return (
-    <button className="settings-menu-row" type="button" onClick={onOpen}>
-      <span>
-        <strong>{title}</strong>
-        <small>{description}</small>
-      </span>
-      <span className="chevron">›</span>
-    </button>
+    <div className={`settings-panel ${expanded ? 'expanded' : ''}`}>
+      <button className="settings-menu-row" type="button" aria-expanded={expanded} onClick={onToggle}>
+        <span>
+          <strong>{title}</strong>
+          <small>{description}</small>
+        </span>
+        <span className="chevron">{expanded ? '⌄' : '›'}</span>
+      </button>
+      {expanded && <div className="settings-panel-content">{children}</div>}
+    </div>
   );
 }
 

@@ -1803,21 +1803,6 @@ h3 {
   background: #1c1c1f;
 }
 
-.settings-subheader {
-  display: grid;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.settings-subheader .secondary-button {
-  justify-self: start;
-  min-height: 38px;
-}
-
-.settings-subheader h2 {
-  font-size: 26px;
-}
-
 .settings-menu-row {
   display: flex;
   align-items: center;
@@ -1833,8 +1818,12 @@ h3 {
   text-align: left;
 }
 
-.settings-menu-row:last-child {
+.settings-panel:last-child .settings-menu-row {
   border-bottom: 0;
+}
+
+.settings-panel.expanded .settings-menu-row {
+  border-bottom-color: rgba(125, 211, 252, 0.16);
 }
 
 .settings-menu-row span:first-child {
@@ -1855,6 +1844,34 @@ h3 {
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.settings-panel-content {
+  display: grid;
+  gap: 0;
+  padding: 0 0 8px;
+  border-bottom: 1px solid #2d2d31;
+  background: rgba(5, 10, 15, 0.24);
+}
+
+.settings-panel:last-child .settings-panel-content {
+  border-bottom: 0;
+}
+
+.settings-panel-content .setting-row,
+.settings-panel-content .slider-block,
+.settings-panel-content .editable-setting-block,
+.settings-panel-content .keyword-editor,
+.settings-panel-content .settings-field-block,
+.settings-panel-content .expand-button,
+.settings-panel-content .auto-reply-panel {
+  margin-right: 10px;
+  margin-left: 10px;
+}
+
+.settings-panel-content .setting-row {
+  padding-right: 8px;
+  padding-left: 8px;
 }
 
 .setting-row {
