@@ -1138,7 +1138,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
               event.preventDefault();
               onRegister();
             }}>
-            Free Trial
+            Dùng thử
           </a>
         </div>
       </header>

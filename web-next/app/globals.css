@@ -89,9 +89,12 @@ button {
 
 .landing-brand {
   gap: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
   color: #0052cc;
   font-size: 24px;
   font-weight: 900;
+  white-space: nowrap;
 }
 
 .landing-brand .brand-mark {
@@ -115,6 +118,7 @@ button {
 .landing-nav-actions {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 10px;
 }
 
@@ -139,7 +143,7 @@ button {
 }
 
 .landing-login.ghost {
-  color: #0052cc;
+  color: #0052cc !important;
   background: transparent;
 }
 
@@ -2221,7 +2225,7 @@ h3 {
   }
 
   .landing-brand {
-    font-size: 20px;
+    font-size: 18px;
   }
 
   .landing-nav nav {
@@ -2230,13 +2234,14 @@ h3 {
 
   .landing-nav-actions {
     gap: 6px;
+    margin-left: auto;
   }
 
   .landing-login {
     min-height: 38px;
-    padding: 0 12px;
+    padding: 0 10px;
     border-radius: 8px;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 800;
   }
 
