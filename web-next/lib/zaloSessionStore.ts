@@ -443,8 +443,16 @@ export async function sendZaloReply(
   const messagePayload = quoteData?.msgId
     ? {msg: text, quote: quoteData}
     : text;
-  const result = await session.api.sendMessage(messagePayload, conversationId, ThreadType.Group);
-  return {conversationId, quoted: Boolean(quoteData?.msgId), result, sent: true};
+  const threadType =
+    sourceMessage?.conversationType === 'user'
+      ? ThreadType.User
+      : sourceMessage?.conversationType === 'group'
+        ? ThreadType.Group
+        : session.groups.some((group) => group.id === conversationId)
+          ? ThreadType.Group
+          : ThreadType.User;
+  const result = await session.api.sendMessage(messagePayload, conversationId, threadType);
+  return {conversationId, quoted: Boolean(quoteData?.msgId), result, sent: true, threadType};
 }
 
 export function updateZaloGroupWatching(

@@ -184,7 +184,7 @@ const defaultSettings: UserSettings = {
 const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
   {key: 'watch', label: 'Zalo Nhanh', icon: Home},
   {key: 'messages', label: 'Tin nhắn', icon: MessageCircle},
-  {key: 'conversations', label: 'Đang nhắn', icon: MessageCircle},
+  {key: 'conversations', label: 'Hội thoại', icon: MessageCircle},
   {key: 'settings', label: 'Cài đặt', icon: Settings},
   {key: 'account', label: 'Tài khoản', icon: UserCircle},
 ];
@@ -456,7 +456,7 @@ export function MobilePwaApp({
       watch: {title: 'Zalo Nhanh', subtitle: canUseApp ? 'Hãy luôn mở ứng dụng' : 'Cần nâng cấp'},
       messages: {title: 'Tin nhắn', subtitle: linked ? 'Nhóm và lịch sử' : 'Chưa liên kết'},
       settings: {title: 'Cài đặt', subtitle: 'Đồng bộ như app mobile'},
-      conversations: {title: 'Đang nhắn', subtitle: 'Hội thoại realtime'},
+      conversations: {title: 'Hội thoại', subtitle: 'Tin nhắn realtime từ nhóm và khách'},
       account: {title: 'Tài khoản', subtitle: loggedIn ? 'Đã đăng nhập' : 'Chưa đăng nhập'},
     };
     return map[activeTab];
@@ -924,13 +924,20 @@ export function MobilePwaApp({
             text: settings.replyTemplate,
           }),
         });
-        await Promise.all([consumeUsage(message.id), saveRideHistory(message)]);
+        const postReplyResults = await Promise.allSettled([
+          consumeUsage(message.id),
+          saveRideHistory(message),
+        ]);
         loadRideHistory().catch(() => undefined);
         setPendingReplyIds((current) => {
           const next = new Set(current);
           next.delete(message.id);
           return next;
         });
+        if (postReplyResults.some((result) => result.status === 'rejected')) {
+          notify('\u0110\u00e3 g\u1eedi tr\u1ea3 l\u1eddi Zalo, nh\u01b0ng ch\u01b0a l\u01b0u \u0111\u01b0\u1ee3c l\u1ecbch s\u1eed ho\u1eb7c l\u01b0\u1ee3t d\u00f9ng.');
+          return;
+        }
         notify(`Đã xác nhận: ${settings.replyTemplate || 'Em xác nhận ạ'}`);
       } catch (error) {
         setPendingReplyIds((current) => {
