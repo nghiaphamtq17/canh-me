@@ -1,4 +1,4 @@
-# Canh Me Backend
+# Zalo Nhanh Backend
 
 NestJS + MongoDB API quản lý tài khoản cá nhân, settings và nhóm Zalo đã liên kết.
 

@@ -160,7 +160,7 @@ const defaultSettings: UserSettings = {
 };
 
 const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
-  {key: 'watch', label: 'Canh me', icon: Home},
+  {key: 'watch', label: 'Zalo Nhanh', icon: Home},
   {key: 'messages', label: 'Tin nhắn', icon: MessageCircle},
   {key: 'settings', label: 'Cài đặt', icon: Settings},
   {key: 'notifications', label: 'Thông báo', icon: Bell},
@@ -383,7 +383,7 @@ export function MobilePwaApp({
 
   const header = useMemo(() => {
     const map: Record<TabKey, {title: string; subtitle: string}> = {
-      watch: {title: 'Canh me', subtitle: canUseApp ? 'Hãy luôn mở ứng dụng' : 'Cần nâng cấp'},
+      watch: {title: 'Zalo Nhanh', subtitle: canUseApp ? 'Hãy luôn mở ứng dụng' : 'Cần nâng cấp'},
       messages: {title: 'Tin nhắn', subtitle: linked ? 'Nhóm và lịch sử' : 'Chưa liên kết'},
       settings: {title: 'Cài đặt', subtitle: 'Đồng bộ như app mobile'},
       notifications: {title: 'Thông báo', subtitle: 'Bộ lọc và tin mới'},
@@ -1103,15 +1103,15 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
 
   const plans = [
     {name: 'Trial', price: 'Dùng thử', suffix: '', details: ['Tạo tài khoản miễn phí', 'Làm quen giao diện và cấu hình']},
-    {name: 'Canh Me Pro', price: 'Theo gói', suffix: '', details: ['Mở lắng nghe tin nhắn', 'Thông báo và xác nhận nhanh', 'Lưu lịch sử cuốc đã nhận']},
+    {name: 'Zalo Nhanh Pro', price: 'Theo gói', suffix: '', details: ['Mở lắng nghe tin nhắn', 'Thông báo và xác nhận nhanh', 'Lưu lịch sử cuốc đã nhận']},
     {name: 'Đội xe', price: 'Liên hệ', suffix: '', details: ['Tư vấn cấu hình nhóm', 'Hỗ trợ thiết lập gói và thanh toán']},
   ];
 
   return (
     <div className="landing-page">
       <header className="landing-nav">
-        <a className="landing-brand" href="#top" aria-label="Canh Me">
-          <strong>Canh Me</strong>
+        <a className="landing-brand" href="#top" aria-label="Zalo Nhanh">
+          <strong>Zalo Nhanh</strong>
         </a>
         <nav>
           <a href="#problem">Vấn đề</a>
@@ -1149,7 +1149,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             <span className="landing-pill">PWA canh tin Zalo cho dịch vụ xe</span>
             <h1>Canh tin đặt xe trong nhóm Zalo nhanh hơn, ít bỏ lỡ hơn</h1>
             <p>
-              Canh Me giúp tài xế và dịch vụ xe theo dõi nhóm Zalo, lọc đúng tin có nhu cầu đi xe, thông báo tức thời và phản hồi bằng mẫu xác nhận đã cấu hình.
+              Zalo Nhanh giúp tài xế và dịch vụ xe theo dõi nhóm Zalo, lọc đúng tin có nhu cầu đi xe, thông báo tức thời và phản hồi bằng mẫu xác nhận đã cấu hình.
             </p>
             <div className="landing-actions">
               <a
@@ -1167,7 +1167,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             </div>
           </div>
 
-          <div className="landing-shot" aria-label="Giao diện dashboard ZaloAuto">
+          <div className="landing-shot" aria-label="Giao diện dashboard Zalo Nhanh">
             <img
               alt="Dashboard Zalo automation"
               src="https://lh3.googleusercontent.com/aida-public/AB6AXuANNlClCdqRLjy7RngkQVfO-pEDJodflk-dvdHYbJ5mwkeT8vd0VnbSKYAkr-FuhN2u-KiT1sgo7gfvIkKOtfTvP2lthV7YoICytVTTMynS_geeQNs0aP151UkrnrY8A_-xP_jSNhukK96A1nuYkUFVYIT7OQbExmXNk_YHnEAhIBYzs67tEKZXBvVLydPiWDGZPi78GUVlgKVZAITxnY753xZWYXZPR_YkYm2QCvSZ63GMBhB7knZeboavMQuFi3RpnoNlZYUM_q0"
@@ -1214,7 +1214,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
 
         <section className="landing-section" id="features">
           <div className="landing-section-head">
-            <h2>Tính năng đúng với nghiệp vụ Canh Me</h2>
+            <h2>Tính năng đúng với nghiệp vụ Zalo Nhanh</h2>
             <p>Tập trung vào việc không bỏ lỡ tin đặt xe, thao tác nhanh và quản lý gói sử dụng rõ ràng.</p>
           </div>
           <div className="landing-feature-grid">
@@ -1297,7 +1297,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             <h2>Câu hỏi thường gặp</h2>
           </div>
           <details open>
-            <summary>Canh Me có tự động nhận mọi tin trong nhóm không?</summary>
+            <summary>Zalo Nhanh có tự động nhận mọi tin trong nhóm không?</summary>
             <p>Không. Bạn chọn nhóm cần theo dõi và cấu hình bộ lọc từ khóa. Tin không khớp hoặc chứa từ khóa loại trừ sẽ được bỏ qua.</p>
           </details>
           <details>
@@ -1367,7 +1367,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
 
       <footer className="landing-footer">
         <div>
-          <strong>Canh Me</strong>
+          <strong>Zalo Nhanh</strong>
           <span>Giải pháp canh tin Zalo, lọc tin đặt xe và phản hồi nhanh cho dịch vụ xe.</span>
         </div>
         <nav>
@@ -1417,9 +1417,9 @@ function AuthGate({
     <div className="auth-shell">
       <section className="auth-card">
         <div className="auth-brand">
-          <span className="brand-mark">CM</span>
+          <span className="brand-mark">ZN</span>
           <span>
-            <strong>Canh Me</strong>
+            <strong>Zalo Nhanh</strong>
             <small>Lang nghe nhom Zalo</small>
           </span>
         </div>
@@ -1432,7 +1432,7 @@ function AuthGate({
           </button>
         )}
         <h1>{isRegister ? 'Đăng ký' : 'Đăng nhập'}</h1>
-        <p className="muted">Đăng nhập tài khoản Canh me trước khi liên kết Zalo.</p>
+        <p className="muted">Đăng nhập tài khoản Zalo Nhanh trước khi liên kết Zalo.</p>
         <div className="segment">
           <button className={!isRegister ? 'active' : ''} type="button" onClick={() => onAuthModeChange('login')}>
             Đăng nhập
@@ -1523,7 +1523,7 @@ function InstallShortcutModal({
         <div className="panel-title">
           <div>
             <p className="eyebrow">Shortcut</p>
-            <h2>{isIos ? 'Thêm vào màn hình chính' : 'Cài Canh Me'}</h2>
+            <h2>{isIos ? 'Thêm vào màn hình chính' : 'Cài Zalo Nhanh'}</h2>
           </div>
           <button className="icon-button" type="button" aria-label="Đóng" onClick={onClose}>
             <X size={22} />
@@ -1539,7 +1539,7 @@ function InstallShortcutModal({
               Bấm biểu tượng <Share size={15} /> Chia sẻ ở thanh dưới.
             </li>
             <li>Chọn Thêm vào Màn hình chính.</li>
-            <li>Bấm Thêm để tạo icon Canh Me ngoài màn hình.</li>
+            <li>Bấm Thêm để tạo icon Zalo Nhanh ngoài màn hình.</li>
           </ol>
         ) : (
           <ol className="shortcut-steps">

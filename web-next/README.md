@@ -1,4 +1,4 @@
-# Canh Me Next.js PWA
+# Zalo Nhanh Next.js PWA
 
 Bản PWA dùng Next.js để kiểm thử giao diện mobile trên iOS và Android.
 

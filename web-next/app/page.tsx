@@ -32,7 +32,7 @@ export default function Home() {
       mainEntity: [
         {
           '@type': 'Question',
-          name: 'Canh Me có tự động nhận mọi tin trong nhóm không?',
+          name: 'Zalo Nhanh có tự động nhận mọi tin trong nhóm không?',
           acceptedAnswer: {
             '@type': 'Answer',
             text: 'Không. Người dùng chọn nhóm cần theo dõi và cấu hình bộ lọc từ khóa. Tin không khớp hoặc chứa từ khóa loại trừ sẽ được bỏ qua.',

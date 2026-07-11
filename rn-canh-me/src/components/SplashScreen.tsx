@@ -137,10 +137,10 @@ export function SplashScreen() {
             ]}
           />
           <Animated.View style={{transform: [{scale: logoScale}]}}>
-            <ZCanhLogo size={96} />
+            <Zalo NhanhLogo size={96} />
           </Animated.View>
         </View>
-        <Text style={styles.splashTitle}>ZCanh</Text>
+        <Text style={styles.splashTitle}>Zalo Nhanh</Text>
         <Text style={styles.splashStatus}>Đang khôi phục phiên đã lưu...</Text>
         <View style={styles.splashProgressTrack}>
           <Animated.View style={[styles.splashProgressFill, {width}]} />
@@ -158,7 +158,7 @@ export function SplashScreen() {
   );
 }
 
-function ZCanhLogo({size = 96}: {size?: number}) {
+function Zalo NhanhLogo({size = 96}: {size?: number}) {
   return (
     <Svg width={size} height={size} viewBox="0 0 200 200" fill="none">
       <Rect width="200" height="200" rx="48" fill="#0052ff" />

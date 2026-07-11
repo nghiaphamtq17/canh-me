@@ -16,9 +16,9 @@ Mục tiêu: Mini App hiển thị bảng giá, QR thanh toán, nhận biên lai
    - Cần bổ sung vào quy trình build/deploy nếu ZMP CLI yêu cầu liên kết app.
 
 2. Tên app, icon, splash/cover
-   - Tên đề xuất: `Canh Me`.
+   - Tên đề xuất: `Zalo Nhanh`.
    - Icon nên dùng logo vuông 512x512.
-   - Mô tả ngắn: `Bảng giá và kích hoạt tài khoản Canh Me`.
+   - Mô tả ngắn: `Bảng giá và kích hoạt tài khoản Zalo Nhanh`.
 
 3. Domain/backend allowlist
    - Thêm domain API production.

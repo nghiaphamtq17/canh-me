@@ -1,6 +1,6 @@
-# Canh Me
+# Zalo Nhanh
 
-Canh Me là hệ thống gồm mobile app, backend API, admin dashboard và bản web/PWA để người dùng quản lý tài khoản, liên kết Zalo, chọn nhóm cần theo dõi, nhận thông báo và nâng cấp gói sử dụng.
+Zalo Nhanh là hệ thống gồm mobile app, backend API, admin dashboard và bản web/PWA để người dùng quản lý tài khoản, liên kết Zalo, chọn nhóm cần theo dõi, nhận thông báo và nâng cấp gói sử dụng.
 
 ## Thành Phần Dự Án
 

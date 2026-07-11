@@ -1,7 +1,7 @@
 {
-  "name": "Canh Me",
-  "short_name": "Canh Me",
-  "description": "PWA Canh Me cho iOS và Android.",
+  "name": "Zalo Nhanh",
+  "short_name": "Zalo Nhanh",
+  "description": "PWA Zalo Nhanh cho iOS và Android.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

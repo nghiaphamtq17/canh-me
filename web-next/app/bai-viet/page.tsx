@@ -25,7 +25,7 @@ export default function BlogIndexPage() {
         <Link className="content-back-link" href="/">
           ← Trang chủ
         </Link>
-        <p className="landing-pill">Canh Me Blog</p>
+        <p className="landing-pill">Zalo Nhanh Blog</p>
         <h1>Bài viết về canh tin Zalo cho dịch vụ xe</h1>
         <p>
           Tài liệu thực tế giúp tài xế và đội xe chọn nhóm, lọc tin đặt xe, phản hồi nhanh và quản lý gói dùng hiệu quả.

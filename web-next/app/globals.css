@@ -134,7 +134,7 @@ button {
 
 .landing-login {
   padding: 0 20px;
-  color: #ffffff;
+  color: #ffffff !important;
   background: #0052cc;
 }
 
@@ -218,7 +218,7 @@ button {
 }
 
 .landing-primary {
-  color: #ffffff;
+  color: #ffffff !important;
   background: #0052cc;
   box-shadow: 0 18px 40px rgba(0, 82, 204, 0.22);
 }
@@ -589,7 +589,7 @@ button {
 
 .landing-price-card button {
   width: 100%;
-  color: #ffffff;
+  color: #ffffff !important;
   background: #0052cc;
 }
 
@@ -1072,7 +1072,7 @@ h3 {
 }
 
 .primary-button {
-  color: #ffffff;
+  color: #ffffff !important;
   background: linear-gradient(135deg, var(--accent), var(--accent-2));
 }
 
@@ -1332,7 +1332,7 @@ h3 {
 }
 
 .toggle-pill.active {
-  color: #061015;
+  color: #ffffff;
   border-color: var(--accent);
   background: var(--accent);
 }
@@ -1355,7 +1355,7 @@ h3 {
 }
 
 .message-sub-tabs button.active {
-  color: #061015;
+  color: #ffffff;
   background: var(--accent);
 }
 
@@ -1853,7 +1853,7 @@ h3 {
   height: 58px;
   margin: 8px auto 14px;
   border-radius: 14px;
-  color: #071018;
+  color: #ffffff;
   background: var(--accent);
 }
 
@@ -2552,6 +2552,7 @@ main::-webkit-scrollbar {
 }
 
 .segment button.active {
+  color: #ffffff;
   background: rgba(47, 140, 255, 0.2);
 }
 

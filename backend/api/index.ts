@@ -68,7 +68,7 @@ function readAdminHtml() {
   const filePath = candidates.find(candidate => existsSync(candidate));
   cachedAdminHtml = filePath
     ? readFileSync(filePath, 'utf8')
-    : '<!doctype html><html lang="vi"><body><h1>ZCanh Admin</h1><p>Dashboard file not found.</p></body></html>';
+    : '<!doctype html><html lang="vi"><body><h1>Zalo Nhanh Admin</h1><p>Dashboard file not found.</p></body></html>';
   return cachedAdminHtml;
 }
 

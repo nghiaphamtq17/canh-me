@@ -1,4 +1,4 @@
-# Canh Me Zalo Mini App
+# Zalo Nhanh Zalo Mini App
 
 Mini App này dùng để hiển thị bảng giá, QR thanh toán và gửi biên lai kích hoạt gói.
 

@@ -170,7 +170,7 @@ class CanhMeNotificationsModule(
 
     val builder = NotificationCompat.Builder(reactContext, CHANNEL_RIDES)
       .setSmallIcon(android.R.drawable.ic_dialog_info)
-      .setContentTitle(title.ifBlank { "Canh me" })
+      .setContentTitle(title.ifBlank { "Zalo Nhanh" })
       .setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
       .setContentIntent(pendingIntent)
@@ -200,10 +200,10 @@ class CanhMeNotificationsModule(
 
     val channel = NotificationChannel(
       CHANNEL_RIDES,
-      "Canh me",
+      "Zalo Nhanh",
       NotificationManager.IMPORTANCE_HIGH,
     ).apply {
-      description = "Thông báo tin mới từ Canh me"
+      description = "Thông báo tin mới từ Zalo Nhanh"
       enableVibration(true)
       val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
       val attrs = AudioAttributes.Builder()

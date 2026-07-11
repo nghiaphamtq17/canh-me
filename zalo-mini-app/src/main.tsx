@@ -128,9 +128,9 @@ function App() {
   return (
     <Page className="mini-page">
       <section className="hero">
-        <span className="brand-mark">CM</span>
+        <span className="brand-mark">ZN</span>
         <div>
-          <p>Canh Me</p>
+          <p>Zalo Nhanh</p>
           <h1>Bảng giá và kích hoạt</h1>
         </div>
       </section>
@@ -179,7 +179,7 @@ function App() {
               )}
             </div>
             <p className="hint">
-              Nội dung chuyển khoản: CANHME {phone || 'so-dien-thoai'} {selectedPlan?.name || ''}
+              Nội dung chuyển khoản: ZALONHANH {phone || 'so-dien-thoai'} {selectedPlan?.name || ''}
             </p>
           </section>
 

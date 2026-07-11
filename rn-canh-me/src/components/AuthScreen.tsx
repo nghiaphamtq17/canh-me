@@ -58,7 +58,7 @@ export function AuthScreen({
       <View style={styles.container}>
         <Text style={styles.title}>{mode === 'login' ? 'Đăng nhập' : 'Đăng ký'}</Text>
         <Text style={styles.desc}>
-          Đăng nhập tài khoản Canh me trước khi liên kết Zalo.
+          Đăng nhập tài khoản Zalo Nhanh trước khi liên kết Zalo.
         </Text>
 
         {isRegister ? (

@@ -162,7 +162,7 @@ function readAdminHtml() {
   ];
   const filePath = candidates.find(candidate => existsSync(candidate));
   if (!filePath) {
-    return '<!doctype html><html><body><h1>ZCanh Admin</h1><p>Dashboard file not found.</p></body></html>';
+    return '<!doctype html><html><body><h1>Zalo Nhanh Admin</h1><p>Dashboard file not found.</p></body></html>';
   }
   return readFileSync(filePath, 'utf8');
 }

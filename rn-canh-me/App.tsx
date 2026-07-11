@@ -192,7 +192,7 @@ function canListenForMessages(user: AuthUser) {
 
 function getTabTitle(tab: Tab) {
   const titles: Record<Tab, string> = {
-    watch: 'Canh me',
+    watch: 'Zalo Nhanh',
     messages: 'Tin nhắn',
     settings: 'Cài đặt',
     notifications: 'Thông báo',
@@ -1604,7 +1604,7 @@ function App() {
 
       <View style={styles.tabBar}>
         <TabButton
-          label="Canh me"
+          label="Zalo Nhanh"
           tab="watch"
           activeTab={tab}
           setTab={setTab}

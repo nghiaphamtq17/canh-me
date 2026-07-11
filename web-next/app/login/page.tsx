@@ -3,7 +3,7 @@ import {MobilePwaApp} from '@/components/MobilePwaApp';
 
 export const metadata: Metadata = {
   title: 'Đăng nhập',
-  description: 'Đăng nhập hoặc đăng ký tài khoản Canh Me để liên kết Zalo và canh tin đặt xe.',
+  description: 'Đăng nhập hoặc đăng ký tài khoản Zalo Nhanh để liên kết Zalo và canh tin đặt xe.',
   alternates: {
     canonical: '/login',
   },

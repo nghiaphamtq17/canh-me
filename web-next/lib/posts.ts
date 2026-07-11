@@ -13,7 +13,7 @@ export type BlogPost = {
 };
 
 export const siteUrl = 'https://zalo-nhanh.online';
-export const siteName = 'Canh Me';
+export const siteName = 'Zalo Nhanh';
 
 export const blogPosts: BlogPost[] = [
   {
@@ -37,13 +37,13 @@ export const blogPosts: BlogPost[] = [
         heading: 'Quy trình canh tin hiệu quả',
         body: [
           'Đầu tiên, chỉ bật canh ở các nhóm thực sự có khách. Sau đó cấu hình bộ từ khóa hiện như đón, trả, đi, km và bộ từ khóa ẩn như hủy, đã nhận, full, xong.',
-          'Khi có tin khớp bộ lọc, Canh Me đưa tin vào màn canh me để tài xế xác nhận nhanh. Nếu quá thời gian cấu hình, tin có thể tự bỏ qua để danh sách không bị đầy bởi tin cũ.',
+          'Khi có tin khớp bộ lọc, Zalo Nhanh đưa tin vào màn Zalo Nhanh để tài xế xác nhận nhanh. Nếu quá thời gian cấu hình, tin có thể tự bỏ qua để danh sách không bị đầy bởi tin cũ.',
         ],
       },
       {
-        heading: 'Canh Me hỗ trợ gì?',
+        heading: 'Zalo Nhanh hỗ trợ gì?',
         body: [
-          'Canh Me hỗ trợ liên kết Zalo bằng QR, đồng bộ nhóm, chọn nhóm cần theo dõi, lọc tin theo từ khóa, phản hồi bằng mẫu và lưu lịch sử cuốc đã nhận.',
+          'Zalo Nhanh hỗ trợ liên kết Zalo bằng QR, đồng bộ nhóm, chọn nhóm cần theo dõi, lọc tin theo từ khóa, phản hồi bằng mẫu và lưu lịch sử cuốc đã nhận.',
           'Mục tiêu không phải thay tài xế quyết định mọi thứ, mà giảm nhiễu và giảm thời gian thao tác ở những khoảnh khắc tin đặt xe xuất hiện.',
         ],
       },
@@ -57,7 +57,7 @@ export const blogPosts: BlogPost[] = [
     publishedAt: '2026-07-09',
     updatedAt: '2026-07-09',
     readingMinutes: 4,
-    keywords: ['lọc từ khóa zalo', 'xe ghép', 'xe dịch vụ', 'canh me'],
+    keywords: ['lọc từ khóa zalo', 'xe ghép', 'xe dịch vụ', 'Zalo Nhanh'],
     sections: [
       {
         heading: 'Từ khóa hiện nên bắt đầu đơn giản',
@@ -77,7 +77,7 @@ export const blogPosts: BlogPost[] = [
         heading: 'Khi nào nên bật tự động nhận?',
         body: [
           'Tự động nhận chỉ nên bật khi bạn đã chắc bộ lọc đủ chính xác và mẫu trả lời phù hợp. Nếu nhóm có nhiều tin mơ hồ, nên dùng xác nhận thủ công trước.',
-          'Canh Me cho phép cấu hình mẫu trả lời và thời gian tự bỏ qua, giúp tài xế kiểm soát rủi ro tốt hơn.',
+          'Zalo Nhanh cho phép cấu hình mẫu trả lời và thời gian tự bỏ qua, giúp tài xế kiểm soát rủi ro tốt hơn.',
         ],
       },
     ],
@@ -96,14 +96,14 @@ export const blogPosts: BlogPost[] = [
         heading: 'PWA phù hợp để triển khai nhanh',
         body: [
           'PWA chạy trên trình duyệt và có thể thêm ra màn hình chính, phù hợp để người dùng thử nhanh mà không cần qua store.',
-          'Với Canh Me, bản web/PWA giúp đăng ký, đăng nhập, liên kết Zalo qua QR, chọn nhóm và trải nghiệm luồng canh tin trên nền web.',
+          'Với Zalo Nhanh, bản web/PWA giúp đăng ký, đăng nhập, liên kết Zalo qua QR, chọn nhóm và trải nghiệm luồng canh tin trên nền web.',
         ],
       },
       {
         heading: 'App mobile vẫn có lợi thế về native',
         body: [
           'Một số quyền hệ thống và thông báo native thường ổn định hơn trên app mobile, đặc biệt khi cần chạy lâu hoặc tương tác sâu với thiết bị.',
-          'Vì vậy Canh Me có cả hướng React Native và web-next PWA để phục vụ từng giai đoạn triển khai.',
+          'Vì vậy Zalo Nhanh có cả hướng React Native và web-next PWA để phục vụ từng giai đoạn triển khai.',
         ],
       },
       {
