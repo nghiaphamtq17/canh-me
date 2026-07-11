@@ -491,6 +491,81 @@ button {
   line-height: 1.6;
 }
 
+.landing-visual-guide {
+  width: min(100%, 1180px);
+}
+
+.landing-visual-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.landing-visual-grid article {
+  overflow: hidden;
+  border: 1px solid #dfe7f0;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.08);
+}
+
+.landing-visual-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10.5;
+  object-fit: cover;
+  background: #f3f8ff;
+}
+
+.landing-visual-grid article > div {
+  display: grid;
+  gap: 10px;
+  padding: 20px;
+}
+
+.landing-visual-grid h3 {
+  color: #111827;
+  font-size: 20px;
+}
+
+.landing-visual-grid p {
+  color: #5f6d7a;
+  line-height: 1.6;
+}
+
+.landing-video-guide {
+  max-width: 980px;
+}
+
+.landing-video-placeholder {
+  display: grid;
+  place-items: center;
+  min-height: 360px;
+  border: 2px dashed #b9c9da;
+  border-radius: 18px;
+  color: #5f6d7a;
+  background:
+    linear-gradient(135deg, rgba(0, 104, 255, 0.06), rgba(21, 199, 168, 0.08)),
+    #ffffff;
+  text-align: center;
+}
+
+.landing-video-placeholder div {
+  display: grid;
+  gap: 10px;
+  padding: 24px;
+}
+
+.landing-video-placeholder strong {
+  color: #111827;
+  font-size: 24px;
+}
+
+.landing-video-placeholder span {
+  max-width: 420px;
+  line-height: 1.6;
+}
+
 .landing-card,
 .landing-price-card,
 .landing-qa details {
@@ -2254,6 +2329,7 @@ h3 {
   .landing-blog-grid,
   .landing-problem-grid,
   .landing-workflow-grid,
+  .landing-visual-grid,
   .landing-proof-strip {
     grid-template-columns: 1fr;
   }
@@ -2331,10 +2407,28 @@ h3 {
   .landing-proof-strip div,
   .landing-problem-grid article,
   .landing-workflow-grid article,
+  .landing-visual-grid article,
   .landing-card,
   .landing-price-card,
   .landing-blog-card {
     border-radius: 8px;
+  }
+
+  .landing-visual-grid {
+    gap: 14px;
+  }
+
+  .landing-visual-grid img {
+    aspect-ratio: 16 / 10.5;
+  }
+
+  .landing-visual-grid article > div {
+    padding: 16px;
+  }
+
+  .landing-video-placeholder {
+    min-height: 240px;
+    border-radius: 10px;
   }
 
   .landing-section {

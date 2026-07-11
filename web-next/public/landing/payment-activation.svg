@@ -1,0 +1,20 @@
+<svg width="640" height="420" viewBox="0 0 640 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="640" height="420" rx="28" fill="#F2FFFB"/>
+  <rect x="58" y="54" width="236" height="312" rx="24" fill="#FFFFFF" stroke="#D6F5EC" stroke-width="2"/>
+  <text x="88" y="102" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="900">Goi Pro</text>
+  <text x="88" y="134" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="700">Thanh toan qua QR</text>
+  <rect x="98" y="170" width="156" height="156" rx="14" fill="#E8FAF6"/>
+  <path d="M122 194H164V236H122V194ZM188 194H230V236H188V194ZM122 260H164V302H122V260ZM180 250H198V268H180V250ZM206 270H230V294H206V270ZM168 214H184V250H168V214ZM170 282H192V304H170V282Z" fill="#15C7A8"/>
+  <rect x="346" y="82" width="236" height="72" rx="18" fill="#FFFFFF"/>
+  <rect x="346" y="184" width="236" height="72" rx="18" fill="#FFFFFF"/>
+  <rect x="346" y="286" width="236" height="72" rx="18" fill="#FFFFFF"/>
+  <circle cx="382" cy="118" r="14" fill="#0068FF"/>
+  <circle cx="382" cy="220" r="14" fill="#18BFFF"/>
+  <circle cx="382" cy="322" r="14" fill="#15C7A8"/>
+  <text x="414" y="112" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="900">Chon goi can dung</text>
+  <text x="414" y="136" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Trial, Pro hoac goi doi xe</text>
+  <text x="414" y="214" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="900">Chuyen khoan QR</text>
+  <text x="414" y="238" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">User gui anh bien lai</text>
+  <text x="414" y="316" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="900">Admin kich hoat</text>
+  <text x="414" y="340" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Mo quyen lang nghe tin nhan</text>
+</svg>

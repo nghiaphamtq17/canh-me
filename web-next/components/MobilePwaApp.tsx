@@ -1171,7 +1171,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           <div className="landing-shot" aria-label="Giao diện dashboard Zalo Nhanh">
             <img
               alt="Dashboard Zalo automation"
-              src="https://lh3.googleusercontent.com/aida-public/AB6AXuANNlClCdqRLjy7RngkQVfO-pEDJodflk-dvdHYbJ5mwkeT8vd0VnbSKYAkr-FuhN2u-KiT1sgo7gfvIkKOtfTvP2lthV7YoICytVTTMynS_geeQNs0aP151UkrnrY8A_-xP_jSNhukK96A1nuYkUFVYIT7OQbExmXNk_YHnEAhIBYzs67tEKZXBvVLydPiWDGZPi78GUVlgKVZAITxnY753xZWYXZPR_YkYm2QCvSZ63GMBhB7knZeboavMQuFi3RpnoNlZYUM_q0"
+              src="/landing/dashboard-preview.svg"
             />
             <div className="landing-speed-card">
               <CheckCircle2 size={20} />
@@ -1210,6 +1210,36 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
                 <p>{item}</p>
               </article>
             ))}
+          </div>
+        </section>
+
+        <section className="landing-section landing-visual-guide" id="visual-guide">
+          <div className="landing-section-head">
+            <h2>Hình ảnh giới thiệu luồng sử dụng</h2>
+            <p>Các hình minh họa này giúp người mới hiểu nhanh Zalo Nhanh dùng để liên kết Zalo, lọc tin đặt xe và kích hoạt gói như thế nào.</p>
+          </div>
+          <div className="landing-visual-grid">
+            <article>
+              <img src="/landing/link-zalo.svg" alt="Minh họa liên kết tài khoản Zalo bằng mã QR trong Zalo Nhanh" />
+              <div>
+                <h3>Liên kết Zalo bằng QR</h3>
+                <p>User quét QR để đồng bộ nhóm Zalo, sau đó app giữ phiên liên kết nếu tài khoản vẫn hợp lệ.</p>
+              </div>
+            </article>
+            <article>
+              <img src="/landing/filter-message.svg" alt="Minh họa lọc tin đặt xe trong nhóm Zalo theo từ khóa" />
+              <div>
+                <h3>Lọc đúng tin đặt xe</h3>
+                <p>Tin có nhu cầu đi xe được nổi bật, tin full, đã nhận hoặc hủy sẽ được loại bớt để giảm nhiễu.</p>
+              </div>
+            </article>
+            <article>
+              <img src="/landing/payment-activation.svg" alt="Minh họa thanh toán QR và admin kích hoạt gói Zalo Nhanh" />
+              <div>
+                <h3>Kích hoạt gói sử dụng</h3>
+                <p>User chọn gói, chuyển khoản QR và gửi biên lai để admin kiểm tra rồi mở quyền lắng nghe.</p>
+              </div>
+            </article>
           </div>
         </section>
 
@@ -1260,6 +1290,19 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
                 <p>{body}</p>
               </article>
             ))}
+          </div>
+        </section>
+
+        <section className="landing-section landing-video-guide" id="video-guide">
+          <div className="landing-section-head">
+            <h2>Video hướng dẫn</h2>
+            <p>Phần này đang để trống để bạn tự thêm video hướng dẫn sau.</p>
+          </div>
+          <div className="landing-video-placeholder" aria-label="Khung trống để thêm video hướng dẫn">
+            <div>
+              <strong>Chưa thêm video</strong>
+              <span>Note: bạn sẽ tự bổ sung video hướng dẫn vào khu vực này.</span>
+            </div>
           </div>
         </section>
 

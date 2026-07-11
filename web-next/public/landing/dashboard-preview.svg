@@ -1,0 +1,49 @@
+<svg width="960" height="720" viewBox="0 0 960 720" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="960" height="720" rx="32" fill="#F4FAFF"/>
+  <rect x="36" y="36" width="888" height="648" rx="28" fill="#07111F"/>
+  <rect x="68" y="68" width="824" height="584" rx="22" fill="#0D1724"/>
+  <rect x="94" y="94" width="250" height="532" rx="18" fill="#111D2B"/>
+  <rect x="370" y="94" width="496" height="108" rx="18" fill="#102033"/>
+  <rect x="370" y="226" width="496" height="400" rx="18" fill="#101B29"/>
+  <circle cx="132" cy="132" r="28" fill="#0068FF"/>
+  <path d="M119 132H143M132 120V144" stroke="white" stroke-width="7" stroke-linecap="round"/>
+  <text x="174" y="126" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="900">Zalo Nhanh</text>
+  <text x="174" y="154" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700">Dashboard canh tin</text>
+  <rect x="114" y="210" width="190" height="48" rx="12" fill="#0068FF"/>
+  <text x="144" y="241" fill="white" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="900">Dang canh</text>
+  <rect x="114" y="282" width="190" height="48" rx="12" fill="#17263A"/>
+  <text x="144" y="313" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="800">Tin nhan</text>
+  <rect x="114" y="354" width="190" height="48" rx="12" fill="#17263A"/>
+  <text x="144" y="385" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="800">Cai dat</text>
+  <text x="404" y="134" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="30" font-weight="900">Tin dat xe vua khop bo loc</text>
+  <text x="404" y="166" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="700">Loc theo nhom, tu khoa va trang thai nhan cuoc</text>
+  <rect x="700" y="124" width="128" height="48" rx="12" fill="#15C7A8"/>
+  <text x="730" y="154" fill="#041018" font-family="Inter, Arial, sans-serif" font-size="15" font-weight="900">Nhan cuoc</text>
+  <g>
+    <rect x="404" y="264" width="426" height="92" rx="16" fill="#17263A"/>
+    <rect x="428" y="288" width="54" height="54" rx="14" fill="#0068FF"/>
+    <text x="448" y="323" fill="white" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Z</text>
+    <text x="506" y="298" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Can xe di Noi Bai luc 19h</text>
+    <text x="506" y="326" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700">Nhom: Xe ghep Ha Noi • khop 4 tu khoa</text>
+    <rect x="704" y="292" width="92" height="36" rx="10" fill="#0068FF"/>
+    <text x="729" y="316" fill="white" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="900">Bat</text>
+  </g>
+  <g>
+    <rect x="404" y="382" width="426" height="92" rx="16" fill="#132235"/>
+    <rect x="428" y="406" width="54" height="54" rx="14" fill="#18BFFF"/>
+    <text x="448" y="441" fill="#041018" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">N</text>
+    <text x="506" y="416" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Don khach My Dinh ve Thai Nguyen</text>
+    <text x="506" y="444" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700">Da thong bao • tu bo qua sau 30 giay</text>
+    <rect x="704" y="410" width="92" height="36" rx="10" fill="#24344A"/>
+    <text x="724" y="434" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="900">Cho</text>
+  </g>
+  <g>
+    <rect x="404" y="500" width="426" height="92" rx="16" fill="#132235"/>
+    <rect x="428" y="524" width="54" height="54" rx="14" fill="#15C7A8"/>
+    <text x="448" y="559" fill="#041018" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">✓</text>
+    <text x="506" y="534" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Da nhan cuoc ve Bac Ninh</text>
+    <text x="506" y="562" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700">Luu vao lich su • gui mau xac nhan</text>
+    <rect x="704" y="528" width="92" height="36" rx="10" fill="#15C7A8"/>
+    <text x="722" y="552" fill="#041018" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="900">Xong</text>
+  </g>
+</svg>
