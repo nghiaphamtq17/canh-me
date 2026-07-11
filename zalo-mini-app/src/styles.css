@@ -32,14 +32,67 @@ body {
 }
 
 .brand-mark {
+  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 10px;
+  overflow: hidden;
+  border-radius: 12px;
   color: #fff;
   background: linear-gradient(135deg, #1677ff, #10b981);
+  box-shadow: 0 10px 24px rgba(22, 119, 255, 0.22);
   font-weight: 900;
+}
+
+.brand-mark::before {
+  content: "";
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.brand-bubble {
+  position: absolute;
+  top: 9px;
+  left: 11px;
+  width: 22px;
+  height: 18px;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.brand-bubble::after {
+  content: "";
+  position: absolute;
+  left: 4px;
+  bottom: -5px;
+  border-top: 7px solid #fff;
+  border-right: 8px solid transparent;
+}
+
+.brand-bolt {
+  position: absolute;
+  top: 12px;
+  left: 18px;
+  width: 10px;
+  height: 15px;
+  background: #1677ff;
+  clip-path: polygon(55% 0, 0 58%, 45% 58%, 25% 100%, 100% 42%, 55% 42%);
+}
+
+.brand-text {
+  position: absolute;
+  bottom: 5px;
+  left: 0;
+  right: 0;
+  font-size: 10px;
+  letter-spacing: -0.6px;
+  text-align: center;
 }
 
 .hero p,

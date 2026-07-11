@@ -1,0 +1,20 @@
+<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="zn-bg" x1="80" y1="48" x2="448" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#096BFF"/>
+      <stop offset="0.58" stop-color="#1698FF"/>
+      <stop offset="1" stop-color="#16D6B2"/>
+    </linearGradient>
+    <filter id="zn-shadow" x="72" y="86" width="368" height="292" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#003A8C" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="124" fill="url(#zn-bg)"/>
+  <circle cx="410" cy="96" r="92" fill="#FFFFFF" opacity="0.14"/>
+  <circle cx="102" cy="408" r="120" fill="#001B57" opacity="0.16"/>
+  <g filter="url(#zn-shadow)">
+    <path d="M141 162C141 130.52 166.52 105 198 105H314C345.48 105 371 130.52 371 162V232C371 263.48 345.48 289 314 289H252L188 337V289H198C166.52 289 141 263.48 141 232V162Z" fill="white"/>
+    <path d="M270 132L202 219H252L230 292L318 191H263L270 132Z" fill="#096BFF"/>
+  </g>
+  <text x="256" y="409" fill="white" font-family="Inter, Arial, sans-serif" font-size="88" font-weight="900" letter-spacing="-5" text-anchor="middle">ZN</text>
+</svg>

@@ -97,11 +97,11 @@ button {
   white-space: nowrap;
 }
 
-.landing-brand .brand-mark {
+.landing-brand img {
   width: 36px;
   height: 36px;
-  color: #ffffff;
-  background: #0052cc;
+  border-radius: 10px;
+  box-shadow: 0 8px 18px rgba(9, 107, 255, 0.22);
 }
 
 .landing-nav nav {
@@ -1856,9 +1856,12 @@ h3 {
   width: 58px;
   height: 58px;
   margin: 8px auto 14px;
+}
+
+.install-hero-icon img {
+  width: 58px;
+  height: 58px;
   border-radius: 14px;
-  color: #ffffff;
-  background: var(--accent);
 }
 
 .shortcut-steps {
@@ -2515,6 +2518,15 @@ main::-webkit-scrollbar {
   background: linear-gradient(135deg, #73c7ff, #2fe0b7);
   font-size: 13px;
   font-weight: 950;
+}
+
+.brand-logo-mark {
+  display: block;
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  box-shadow: 0 10px 24px rgba(9, 107, 255, 0.24);
 }
 
 .auth-brand strong,

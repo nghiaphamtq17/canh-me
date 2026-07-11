@@ -128,7 +128,11 @@ function App() {
   return (
     <Page className="mini-page">
       <section className="hero">
-        <span className="brand-mark">ZN</span>
+        <span className="brand-mark" aria-hidden="true">
+          <span className="brand-bubble" />
+          <span className="brand-bolt" />
+          <span className="brand-text">ZN</span>
+        </span>
         <div>
           <p>Zalo Nhanh</p>
           <h1>Bảng giá và kích hoạt</h1>

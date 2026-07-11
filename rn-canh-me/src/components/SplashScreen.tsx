@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import Svg, {Circle, Path, Rect} from 'react-native-svg';
+import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText} from 'react-native-svg';
 import {APP_TAGLINE} from '../constants';
 
 const ATMOSPHERE_DOTS = [
@@ -137,7 +137,7 @@ export function SplashScreen() {
             ]}
           />
           <Animated.View style={{transform: [{scale: logoScale}]}}>
-            <Zalo NhanhLogo size={96} />
+            <ZaloNhanhLogo size={96} />
           </Animated.View>
         </View>
         <Text style={styles.splashTitle}>Zalo Nhanh</Text>
@@ -158,31 +158,37 @@ export function SplashScreen() {
   );
 }
 
-function Zalo NhanhLogo({size = 96}: {size?: number}) {
+function ZaloNhanhLogo({size = 96}: {size?: number}) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 200 200" fill="none">
-      <Rect width="200" height="200" rx="48" fill="#0052ff" />
+    <Svg width={size} height={size} viewBox="0 0 512 512" fill="none">
+      <Defs>
+        <LinearGradient id="zn-bg" x1="80" y1="48" x2="448" y2="464">
+          <Stop offset="0" stopColor="#096BFF" />
+          <Stop offset="0.58" stopColor="#1698FF" />
+          <Stop offset="1" stopColor="#16D6B2" />
+        </LinearGradient>
+      </Defs>
+      <Rect width="512" height="512" rx="124" fill="url(#zn-bg)" />
+      <Circle cx="410" cy="96" r="92" fill="#FFFFFF" opacity={0.14} />
+      <Circle cx="102" cy="408" r="120" fill="#001B57" opacity={0.16} />
       <Path
-        d="M60 60H140L100 100L140 100L60 140L100 100L60 100L100 60Z"
+        d="M141 162C141 130.52 166.52 105 198 105H314C345.48 105 371 130.52 371 162V232C371 263.48 345.48 289 314 289H252L188 337V289H198C166.52 289 141 263.48 141 232V162Z"
         fill="white"
-        fillOpacity={0.1}
       />
       <Path
-        d="M65 65H135L85 115H135L65 135L115 85H65L65 65Z"
+        d="M270 132L202 219H252L230 292L318 191H263L270 132Z"
+        fill="#096BFF"
+      />
+      <SvgText
+        x="256"
+        y="409"
         fill="white"
-        stroke="white"
-        strokeWidth={4}
-        strokeLinejoin="round"
-      />
-      <Circle
-        cx="100"
-        cy="100"
-        r="70"
-        stroke="white"
-        strokeWidth={2}
-        strokeDasharray="8 8"
-        opacity={0.3}
-      />
+        fontSize="88"
+        fontWeight="900"
+        letterSpacing="-5"
+        textAnchor="middle">
+        ZN
+      </SvgText>
     </Svg>
   );
 }

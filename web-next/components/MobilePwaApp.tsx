@@ -1111,6 +1111,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
     <div className="landing-page">
       <header className="landing-nav">
         <a className="landing-brand" href="#top" aria-label="Zalo Nhanh">
+          <img src="/brand/zalo-nhanh-mark.svg" alt="" aria-hidden="true" />
           <strong>Zalo Nhanh</strong>
         </a>
         <nav>
@@ -1417,7 +1418,7 @@ function AuthGate({
     <div className="auth-shell">
       <section className="auth-card">
         <div className="auth-brand">
-          <span className="brand-mark">ZN</span>
+          <img className="brand-logo-mark" src="/brand/zalo-nhanh-mark.svg" alt="" aria-hidden="true" />
           <span>
             <strong>Zalo Nhanh</strong>
             <small>Lang nghe nhom Zalo</small>
@@ -1530,7 +1531,7 @@ function InstallShortcutModal({
           </button>
         </div>
         <div className="install-hero-icon">
-          <Smartphone size={28} />
+          <img src="/brand/zalo-nhanh-mark.svg" alt="" aria-hidden="true" />
         </div>
         {isIos ? (
           <ol className="shortcut-steps">
