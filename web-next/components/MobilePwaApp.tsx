@@ -1173,10 +1173,10 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             </div>
           </div>
 
-          <div className="landing-shot" aria-label="Giao diện dashboard Zalo Nhanh">
+          <div className="landing-shot landing-promo-shot" aria-label="Giao diện quảng bá Zalo Nhanh">
             <img
-              alt="Giao diện quản lý tin Zalo Nhanh"
-              src="/landing/dashboard-preview.svg"
+              alt="Minh họa Zalo Nhanh lọc đúng tin đặt xe và báo ngay khi có cơ hội"
+              src="/fanpage/video/zalo-nhanh-video-scene-02.png"
             />
             <div className="landing-speed-card">
               <CheckCircle2 size={20} />
