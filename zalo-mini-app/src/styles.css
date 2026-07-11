@@ -37,8 +37,7 @@ body {
   width: 44px;
   height: 44px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #fff, #ddf9f4);
-  border: 1px solid #bdefff;
+  background: #0068ff;
   box-shadow: 0 10px 24px rgba(22, 119, 255, 0.22);
 }
 
@@ -48,46 +47,45 @@ body {
 }
 
 .brand-mark rect {
-  fill: transparent;
-}
-
-.brand-mark circle {
-  fill: none;
-  stroke: #18bfff;
-  stroke-width: 12;
-  opacity: 0.18;
+  fill: #0068ff;
 }
 
 .brand-z {
   fill: none;
-  stroke: #08a9ff;
-  stroke-width: 42;
+  stroke: #fff;
+  stroke-width: 54;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
 .brand-n {
   fill: none;
-  stroke: #0068ff;
-  stroke-width: 34;
+  stroke: #fff;
+  stroke-width: 48;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.brand-arrow {
-  fill: #0068ff;
+.brand-speed-a,
+.brand-speed-b {
+  fill: none;
+  stroke-linecap: round;
 }
 
-.brand-dot-a {
-  fill: #18bfff;
-  opacity: 1;
-  stroke: none;
+.brand-speed-a {
+  stroke: #18bfff;
+  stroke-width: 22;
+  opacity: 0.88;
 }
 
-.brand-dot-b {
+.brand-speed-b {
+  stroke: #15c7a8;
+  stroke-width: 18;
+  opacity: 0.9;
+}
+
+.brand-dot {
   fill: #15c7a8;
-  opacity: 1;
-  stroke: none;
 }
 
 .hero p,

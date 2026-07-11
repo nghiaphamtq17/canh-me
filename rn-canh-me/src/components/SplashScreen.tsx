@@ -163,39 +163,29 @@ function ZaloNhanhLogo({size = 96}: {size?: number}) {
     <Svg width={size} height={size} viewBox="0 0 512 512" fill="none">
       <Defs>
         <LinearGradient id="zn-bg" x1="80" y1="48" x2="448" y2="464">
-          <Stop offset="0" stopColor="#FFFFFF" />
-          <Stop offset="0.54" stopColor="#F1FCFF" />
-          <Stop offset="1" stopColor="#DDF9F4" />
-        </LinearGradient>
-        <LinearGradient id="zn-stroke" x1="126" y1="162" x2="404" y2="342">
           <Stop offset="0" stopColor="#0068FF" />
-          <Stop offset="0.46" stopColor="#18BFFF" />
-          <Stop offset="1" stopColor="#15C7A8" />
+          <Stop offset="1" stopColor="#0047C7" />
         </LinearGradient>
       </Defs>
-      <Rect width="512" height="512" rx="124" fill="url(#zn-bg)" />
-      <Rect x="10" y="10" width="492" height="492" rx="116" stroke="#BDEFFF" strokeWidth={12} />
-      <Circle cx="258" cy="252" r="130" stroke="#18BFFF" strokeWidth={9} opacity={0.16} />
-      <Circle cx="258" cy="252" r="100" stroke="#18BFFF" strokeWidth={8} opacity={0.2} />
-      <Circle cx="258" cy="252" r="70" stroke="#18BFFF" strokeWidth={7} opacity={0.22} />
+      <Rect width="512" height="512" rx="116" fill="url(#zn-bg)" />
       <Path
-        d="M152 170H274C289 170 296 188 286 199L177 323H292"
-        stroke="url(#zn-stroke)"
-        strokeWidth={38}
+        d="M142 156H302L179 356H326"
+        stroke="white"
+        strokeWidth={52}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <Path
-        d="M306 330V184L383 325L399 181"
-        fill="#096BFF"
-        stroke="#0068FF"
-        strokeWidth={32}
+        d="M338 356V156L416 356V156"
+        stroke="white"
+        strokeWidth={46}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <Path d="M386 161L405 181L377 188L386 161Z" fill="#0068FF" />
-      <Circle cx="334" cy="246" r="10" fill="#18BFFF" />
-      <Circle cx="365" cy="292" r="8" fill="#15C7A8" />
+      <Path d="M108 394H262" stroke="#18BFFF" strokeWidth={20} strokeLinecap="round" opacity={0.88} />
+      <Path d="M82 432H210" stroke="#15C7A8" strokeWidth={16} strokeLinecap="round" opacity={0.9} />
+      <Circle cx="414" cy="116" r="34" fill="#15C7A8" />
+      <Circle cx="414" cy="116" r="52" stroke="#15C7A8" strokeWidth={10} opacity={0.28} />
     </Svg>
   );
 }
