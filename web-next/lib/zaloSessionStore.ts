@@ -67,6 +67,7 @@ export type ZaloGroup = {
 export type ZaloMessage = {
   conversationId: string;
   conversationTitle: string;
+  conversationType: 'group' | 'user';
   createdAt: number;
   id: string;
   msgType: string;
@@ -521,13 +522,14 @@ function buildQuoteData(data: Record<string, any>, msgType: string) {
 
 function normalizeZaloMessage(session: ZaloSession, message: any): ZaloMessage {
   const data = message?.data || message || {};
-  const threadId = String(message?.threadId || data.idTo || data.uidFrom || '');
+  const isGroup = Number(message?.type) === ThreadType.Group;
+  const threadId = String(message?.threadId || (isGroup ? data.idTo : data.uidFrom || data.idTo) || '');
   const msgType = String(data.msgType || data.msg_type || '');
   const text = parseContentText(data.content, msgType);
   return {
     conversationId: threadId,
-    conversationTitle:
-      Number(message?.type) === ThreadType.Group ? getGroupTitle(session, threadId) : data.dName || threadId,
+    conversationTitle: isGroup ? getGroupTitle(session, threadId) : data.dName || data.senderName || threadId,
+    conversationType: isGroup ? 'group' : 'user',
     createdAt: Number(data.ts || data.tsMsg || Date.now()),
     id: String(data.msgId || data.cliMsgId || data.msgId2 || `${threadId}-${Date.now()}`),
     msgType,

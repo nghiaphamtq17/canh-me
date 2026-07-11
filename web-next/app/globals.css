@@ -2991,6 +2991,78 @@ main::-webkit-scrollbar {
   background: rgba(17, 24, 32, 0.86);
 }
 
+.conversation-list {
+  gap: 8px;
+}
+
+.conversation-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 12px;
+  color: var(--text);
+  background: rgba(17, 24, 32, 0.86);
+  text-align: left;
+}
+
+.conversation-row .row-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.conversation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.conversation-head strong,
+.conversation-preview,
+.conversation-sender {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-head strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.conversation-head small,
+.conversation-sender {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.conversation-preview {
+  color: var(--soft);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.conversation-count {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: #7dd3fc;
+  background: rgba(47, 140, 255, 0.13);
+  font-size: 12px;
+  font-weight: 900;
+}
+
 .avatar {
   flex-basis: 46px;
   width: 46px;

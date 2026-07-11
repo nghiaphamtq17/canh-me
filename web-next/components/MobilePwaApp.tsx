@@ -34,7 +34,7 @@ const CONTACT_PHONE_TEL = '+84823675541';
 const FACEBOOK_FANPAGE_URL = 'https://www.facebook.com/profile.php?id=61591553682945';
 const ZALO_CONTACT_URL = 'https://zalo.me/0823675541';
 
-export type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
+export type TabKey = 'watch' | 'messages' | 'settings' | 'conversations' | 'account';
 type AuthMode = 'login' | 'register';
 type InstallPlatform = 'android' | 'ios' | 'other';
 type SettingsPage = 'home' | 'notifications' | 'filters' | 'quickActions' | 'autoReply';
@@ -88,6 +88,7 @@ type StoredZaloGroup = ZaloGroup & {
 type ZaloMessage = {
   conversationId: string;
   conversationTitle: string;
+  conversationType?: 'group' | 'user';
   createdAt: number;
   id: string;
   msgType: string;
@@ -183,22 +184,23 @@ const defaultSettings: UserSettings = {
 const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
   {key: 'watch', label: 'Zalo Nhanh', icon: Home},
   {key: 'messages', label: 'Tin nhắn', icon: MessageCircle},
+  {key: 'conversations', label: 'Đang nhắn', icon: MessageCircle},
   {key: 'settings', label: 'Cài đặt', icon: Settings},
-  {key: 'notifications', label: 'Thông báo', icon: Bell},
   {key: 'account', label: 'Tài khoản', icon: UserCircle},
 ];
 
 const appTabRoutes: Record<TabKey, string> = {
   account: '/app/account',
+  conversations: '/app/conversations',
   messages: '/app/messages',
-  notifications: '/app/notifications',
   settings: '/app/settings',
   watch: '/app/watch',
 };
 
 function tabFromPath(pathname: string | null): TabKey {
   const segment = (pathname || '').split('/').filter(Boolean)[1];
-  if (segment === 'messages' || segment === 'notifications' || segment === 'settings' || segment === 'account') {
+  if (segment === 'notifications' || segment === 'conversations') return 'conversations';
+  if (segment === 'messages' || segment === 'settings' || segment === 'account') {
     return segment;
   }
   return 'watch';
@@ -266,7 +268,6 @@ export function MobilePwaApp({
   const [autoReplyExpanded, setAutoReplyExpanded] = useState(false);
   const [messageSubTab, setMessageSubTab] = useState<'all' | 'watching' | 'history'>('all');
   const [messageSearch, setMessageSearch] = useState('');
-  const [showWatchingNotificationsOnly, setShowWatchingNotificationsOnly] = useState(false);
   const [handledMessageIds, setHandledMessageIds] = useState<Set<string>>(new Set());
   const [pendingReplyIds, setPendingReplyIds] = useState<Set<string>>(new Set());
   const [autoSkipDeadlines, setAutoSkipDeadlines] = useState<Record<string, number>>({});
@@ -455,7 +456,7 @@ export function MobilePwaApp({
       watch: {title: 'Zalo Nhanh', subtitle: canUseApp ? 'Hãy luôn mở ứng dụng' : 'Cần nâng cấp'},
       messages: {title: 'Tin nhắn', subtitle: linked ? 'Nhóm và lịch sử' : 'Chưa liên kết'},
       settings: {title: 'Cài đặt', subtitle: 'Đồng bộ như app mobile'},
-      notifications: {title: 'Thông báo', subtitle: 'Bộ lọc và tin mới'},
+      conversations: {title: 'Đang nhắn', subtitle: 'Hội thoại realtime'},
       account: {title: 'Tài khoản', subtitle: loggedIn ? 'Đã đăng nhập' : 'Chưa đăng nhập'},
     };
     return map[activeTab];
@@ -1108,12 +1109,8 @@ export function MobilePwaApp({
             onUpdateSettings={updateSettings}
           />
         )}
-        {activeTab === 'notifications' && (
-          <NotificationsScreen
-            showWatchingOnly={showWatchingNotificationsOnly}
-            messages={showWatchingNotificationsOnly ? watchFeed : messages}
-            onToggleWatchingOnly={() => setShowWatchingNotificationsOnly((value) => !value)}
-          />
+        {activeTab === 'conversations' && (
+          <ConversationsScreen messages={messages} />
         )}
         {activeTab === 'account' && (
           <AccountScreen
@@ -2042,38 +2039,100 @@ function MessagesScreen({
   );
 }
 
-function NotificationsScreen({
-  messages,
-  showWatchingOnly,
-  onToggleWatchingOnly,
-}: {
-  messages: ZaloMessage[];
-  showWatchingOnly: boolean;
-  onToggleWatchingOnly: () => void;
-}) {
+function ConversationsScreen({messages}: {messages: ZaloMessage[]}) {
+  const [selectedConversationId, setSelectedConversationId] = useState('');
+  const conversations = useMemo(() => {
+    const grouped = new Map<string, {id: string; title: string; type: 'group' | 'user'; latest: ZaloMessage; messages: ZaloMessage[]}>();
+    for (const message of messages) {
+      const id = message.conversationId || message.senderId || message.id;
+      const current = grouped.get(id);
+      if (current) {
+        current.messages.push(message);
+        if (message.createdAt > current.latest.createdAt) current.latest = message;
+      } else {
+        grouped.set(id, {
+          id,
+          latest: message,
+          messages: [message],
+          title: message.conversationTitle || message.senderName || 'Khách Zalo',
+          type: message.conversationType || 'user',
+        });
+      }
+    }
+    return Array.from(grouped.values())
+      .map((conversation) => ({
+        ...conversation,
+        messages: conversation.messages.sort((a, b) => a.createdAt - b.createdAt),
+      }))
+      .sort((a, b) => b.latest.createdAt - a.latest.createdAt);
+  }, [messages]);
+  const selectedConversation = conversations.find((conversation) => conversation.id === selectedConversationId);
+
   return (
     <>
-      <button className="filter-notification-button" type="button" onClick={onToggleWatchingOnly}>
-        {showWatchingOnly ? 'Đang xem tin nhóm đã đánh dấu' : 'Hiển thị toàn bộ tin nhắn đến các nhóm đã đánh dấu'}
-      </button>
       <section className="panel">
-        {messages.length ? (
-          <div className="feed-list">
-            {messages.map((message) => (
-            <article className="notification-row" key={message.id}>
-              <Bell size={22} color="var(--accent)" />
-              <div className="row-main">
-                <h3>{message.conversationTitle}</h3>
-                <p>{message.text}</p>
-              </div>
-            </article>
+        {conversations.length ? (
+          <div className="feed-list conversation-list">
+            {conversations.map((conversation) => (
+              <button className="conversation-row" key={conversation.id} type="button" onClick={() => setSelectedConversationId(conversation.id)}>
+                <span className="avatar">{conversation.title.slice(0, 1) || 'Z'}</span>
+                <span className="row-main">
+                  <span className="conversation-head">
+                    <strong>{conversation.title}</strong>
+                    <small>{formatShortDateTime(conversation.latest.createdAt)}</small>
+                  </span>
+                  <span className="conversation-sender">
+                    {conversation.type === 'group' ? 'Nhóm' : 'Người dùng'} · {conversation.latest.senderName || 'Zalo'}
+                  </span>
+                  <span className="conversation-preview">{conversation.latest.text}</span>
+                </span>
+                <span className="conversation-count">{conversation.messages.length}</span>
+              </button>
             ))}
           </div>
         ) : (
-          <p className="muted">Chưa có tin mới.</p>
+          <p className="muted">Chưa có hội thoại realtime. Hãy liên kết Zalo và giữ web đang mở để nhận tin mới.</p>
         )}
       </section>
+      {selectedConversation && (
+        <ConversationChatSheet
+          conversation={selectedConversation}
+          onClose={() => setSelectedConversationId('')}
+        />
+      )}
     </>
+  );
+}
+
+function ConversationChatSheet({
+  conversation,
+  onClose,
+}: {
+  conversation: {id: string; title: string; type: 'group' | 'user'; latest: ZaloMessage; messages: ZaloMessage[]};
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop chat-backdrop" role="presentation" onClick={onClose}>
+      <section className="history-chat-sheet" role="dialog" aria-modal="true" aria-label="Hội thoại realtime" onClick={(event) => event.stopPropagation()}>
+        <header className="history-chat-header">
+          <button className="icon-button" type="button" aria-label="Đóng hội thoại" onClick={onClose}>
+            <X size={20} />
+          </button>
+          <div className="history-chat-title">
+            <strong>{conversation.title}</strong>
+            <span>{conversation.type === 'group' ? 'Nhóm Zalo' : 'Người dùng'} · {conversation.messages.length} tin realtime đã nhận</span>
+          </div>
+        </header>
+        <div className="history-chat-body">
+          {conversation.messages.map((message) => (
+            <div className="chat-bubble incoming" key={message.id}>
+              <p>{message.text}</p>
+              <small>{message.senderName || 'Zalo'} · {formatShortDateTime(message.createdAt)}</small>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -2728,9 +2787,9 @@ function formatDate(value?: string) {
   return date.toLocaleDateString('vi-VN');
 }
 
-function formatShortDateTime(value?: string) {
+function formatShortDateTime(value?: string | number) {
   if (!value) return '';
-  const date = new Date(value);
+  const date = new Date(typeof value === 'number' ? value : value);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleString('vi-VN', {
     day: '2-digit',

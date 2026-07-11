@@ -17,13 +17,13 @@ type AppPageProps = {
   }>;
 };
 
-const validTabs: TabKey[] = ['watch', 'messages', 'settings', 'notifications', 'account'];
+const validTabs: TabKey[] = ['watch', 'messages', 'settings', 'conversations', 'account'];
 
 export default async function AppPage({params}: AppPageProps) {
   const {tab = []} = await params;
   if (tab.length > 1) notFound();
 
-  const currentTab = tab[0] || 'watch';
+  const currentTab = tab[0] === 'notifications' ? 'conversations' : tab[0] || 'watch';
   if (!validTabs.includes(currentTab as TabKey)) notFound();
 
   return <MobilePwaApp appOnly initialTab={currentTab as TabKey} />;
