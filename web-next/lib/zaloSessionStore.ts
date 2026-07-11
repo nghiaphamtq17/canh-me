@@ -422,6 +422,7 @@ export async function sendZaloReply(
   authHeader: string | null,
   payload: {
     conversationId?: string;
+    conversationType?: 'group' | 'user';
     messageId?: string;
     quoteData?: Record<string, unknown>;
     text?: string;
@@ -443,10 +444,11 @@ export async function sendZaloReply(
   const messagePayload = quoteData?.msgId
     ? {msg: text, quote: quoteData}
     : text;
+  const conversationType = payload.conversationType || sourceMessage?.conversationType;
   const threadType =
-    sourceMessage?.conversationType === 'user'
+    conversationType === 'user'
       ? ThreadType.User
-      : sourceMessage?.conversationType === 'group'
+      : conversationType === 'group'
         ? ThreadType.Group
         : session.groups.some((group) => group.id === conversationId)
           ? ThreadType.Group

@@ -98,6 +98,14 @@ type ZaloMessage = {
   text: string;
 };
 
+type ConversationThread = {
+  id: string;
+  latest: ZaloMessage;
+  messages: ZaloMessage[];
+  title: string;
+  type: 'group' | 'user';
+};
+
 type RideHistoryItem = {
   _id?: string;
   conversationId: string;
@@ -110,6 +118,38 @@ type RideHistoryItem = {
   senderId?: string;
   senderName?: string;
   text: string;
+};
+
+type AppSessionCache = {
+  dashboardLoaded: boolean;
+  rideHistoryLoaded: boolean;
+  token: string;
+  groups: ZaloGroup[];
+  linked: boolean;
+  messages: ZaloMessage[];
+  paymentConfig: PaymentConfig;
+  plans: Plan[];
+  rideHistory: RideHistoryItem[];
+  settings: UserSettings | null;
+  user: User | null;
+  zaloAccount: ZaloAccount | null;
+  zaloStatus: string;
+};
+
+const appSessionCache: AppSessionCache = {
+  dashboardLoaded: false,
+  rideHistoryLoaded: false,
+  token: '',
+  groups: [],
+  linked: false,
+  messages: [],
+  paymentConfig: {},
+  plans: [],
+  rideHistory: [],
+  settings: null,
+  user: null,
+  zaloAccount: null,
+  zaloStatus: 'idle',
 };
 
 type NotificationSoundType = 'default' | 'beep' | 'silent' | 'custom';
@@ -246,23 +286,23 @@ export function MobilePwaApp({
   const [authMode, setAuthMode] = useState<AuthMode>(initialAuthMode);
   const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_API_BASE_URL);
   const [token, setTokenState] = useState('');
-  const [user, setUser] = useState<User | null>(null);
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>({});
+  const [user, setUser] = useState<User | null>(appSessionCache.user);
+  const [plans, setPlans] = useState<Plan[]>(appSessionCache.plans);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentConfig>(appSessionCache.paymentConfig);
   const [selectedPlan, setSelectedPlan] = useState<Plan | null>(null);
-  const [groups, setGroups] = useState<ZaloGroup[]>([]);
-  const [linked, setLinked] = useState(false);
-  const [messages, setMessages] = useState<ZaloMessage[]>([]);
-  const [rideHistory, setRideHistory] = useState<RideHistoryItem[]>([]);
+  const [groups, setGroups] = useState<ZaloGroup[]>(appSessionCache.groups);
+  const [linked, setLinked] = useState(appSessionCache.linked);
+  const [messages, setMessages] = useState<ZaloMessage[]>(appSessionCache.messages);
+  const [rideHistory, setRideHistory] = useState<RideHistoryItem[]>(appSessionCache.rideHistory);
   const [selectedRideHistory, setSelectedRideHistory] = useState<RideHistoryItem | null>(null);
   const [qrCode, setQrCode] = useState('');
   const [qrImage, setQrImage] = useState('');
-  const [zaloStatus, setZaloStatus] = useState('idle');
-  const [zaloAccount, setZaloAccount] = useState<ZaloAccount>(defaultZaloAccount);
+  const [zaloStatus, setZaloStatus] = useState(appSessionCache.zaloStatus);
+  const [zaloAccount, setZaloAccount] = useState<ZaloAccount>(appSessionCache.zaloAccount || defaultZaloAccount);
   const [linkStatus, setLinkStatus] = useState('Chưa liên kết Zalo.');
   const [loadingText, setLoadingText] = useState('');
   const [toast, setToast] = useState('');
-  const [settings, setSettings] = useState<UserSettings>(defaultSettings);
+  const [settings, setSettings] = useState<UserSettings>(appSessionCache.settings || defaultSettings);
   const [settingsSyncStatus, setSettingsSyncStatus] = useState('');
   const [expandedSettingsPanels, setExpandedSettingsPanels] = useState<Set<SettingsPanelKey>>(new Set());
   const [autoReplyExpanded, setAutoReplyExpanded] = useState(false);
@@ -311,6 +351,19 @@ export function MobilePwaApp({
   const showInstallShortcutButton = !installStandalone && !installDismissed;
 
   useEffect(() => {
+    appSessionCache.groups = groups;
+    appSessionCache.linked = linked;
+    appSessionCache.messages = messages;
+    appSessionCache.paymentConfig = paymentConfig;
+    appSessionCache.plans = plans;
+    appSessionCache.rideHistory = rideHistory;
+    appSessionCache.settings = settings;
+    appSessionCache.user = user;
+    appSessionCache.zaloAccount = zaloAccount;
+    appSessionCache.zaloStatus = zaloStatus;
+  }, [groups, linked, messages, paymentConfig, plans, rideHistory, settings, user, zaloAccount, zaloStatus]);
+
+  useEffect(() => {
     const nextApiBaseUrl = normalizeApiBaseUrl(localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL);
     setApiBaseUrl(nextApiBaseUrl);
     if (nextApiBaseUrl) localStorage.setItem(API_BASE_KEY, nextApiBaseUrl);
@@ -318,8 +371,8 @@ export function MobilePwaApp({
     const savedToken = localStorage.getItem(TOKEN_KEY) || '';
     setTokenState(savedToken);
     setAuthScreenOpen(Boolean(savedToken) || initialAuthScreenOpen);
-    setLinked(false);
-    const savedZaloAccount = readSavedZaloAccount();
+    if (!appSessionCache.dashboardLoaded) setLinked(false);
+    const savedZaloAccount = appSessionCache.zaloAccount || readSavedZaloAccount();
     setZaloAccountState(savedZaloAccount);
     setInstallDismissed(localStorage.getItem(INSTALL_HINT_DISMISSED_KEY) === 'true');
     setInstallPlatform(detectInstallPlatform());
@@ -379,7 +432,7 @@ export function MobilePwaApp({
   }, [appOnly, authScreenOpen, bootstrapped, landingOnly, loggedIn, router]);
 
   useEffect(() => {
-    if (activeTab === 'messages' && messageSubTab === 'history' && token && canUseApp) {
+    if (activeTab === 'messages' && messageSubTab === 'history' && token && canUseApp && !appSessionCache.rideHistoryLoaded) {
       loadRideHistory().catch(() => undefined);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -463,6 +516,21 @@ export function MobilePwaApp({
   }, [activeTab, canUseApp, linked, loggedIn]);
 
   function setToken(value: string) {
+    if (appSessionCache.token && appSessionCache.token !== value) {
+      appSessionCache.dashboardLoaded = false;
+      appSessionCache.rideHistoryLoaded = false;
+    }
+    if (!value) {
+      appSessionCache.dashboardLoaded = false;
+      appSessionCache.rideHistoryLoaded = false;
+      appSessionCache.token = '';
+      appSessionCache.groups = [];
+      appSessionCache.linked = false;
+      appSessionCache.messages = [];
+      appSessionCache.rideHistory = [];
+      appSessionCache.user = null;
+      appSessionCache.zaloStatus = 'idle';
+    }
     setTokenState(value);
     if (value) localStorage.setItem(TOKEN_KEY, value);
     else localStorage.removeItem(TOKEN_KEY);
@@ -629,7 +697,10 @@ export function MobilePwaApp({
     return data;
   }
 
-  async function loadDashboard(authToken = token) {
+  async function loadDashboard(authToken = token, options: {force?: boolean} = {}) {
+    if (!options.force && appSessionCache.dashboardLoaded && appSessionCache.token === authToken) {
+      return;
+    }
     setLoadingText('Đang tải dữ liệu...');
     try {
       const [me, livePlans, config, remoteSettings] = await Promise.all([
@@ -652,6 +723,8 @@ export function MobilePwaApp({
         const restoredState = await zaloFetch('/api/zalo/restore', {method: 'POST'}, authToken).catch(() => null);
         if (restoredState) applyZaloLinkState(restoredState);
       }
+      appSessionCache.dashboardLoaded = true;
+      appSessionCache.token = authToken;
     } finally {
       setLoadingText('');
     }
@@ -757,6 +830,7 @@ export function MobilePwaApp({
     if (!authToken) return;
     const data = await apiFetch<{items?: RideHistoryItem[]}>('/ride-history?limit=50', {}, authToken).catch(() => ({items: []}));
     setRideHistory(Array.isArray(data.items) ? data.items : []);
+    appSessionCache.rideHistoryLoaded = true;
   }
 
   async function loadZaloGroups(account = zaloAccountRef.current) {
@@ -997,6 +1071,39 @@ export function MobilePwaApp({
     return saved;
   }
 
+  async function sendConversationMessage(conversation: ConversationThread, text: string) {
+    const cleanText = text.trim();
+    if (!cleanText) return;
+    const sentAt = Date.now();
+    try {
+      await zaloFetch('/api/zalo/reply', {
+        method: 'POST',
+        body: JSON.stringify({
+          conversationId: conversation.id,
+          conversationType: conversation.type,
+          text: cleanText,
+        }),
+      });
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Không gửi được tin nhắn.');
+      throw error;
+    }
+    setMessages((current) => [
+      {
+        conversationId: conversation.id,
+        conversationTitle: conversation.title,
+        conversationType: conversation.type,
+        createdAt: sentAt,
+        id: `local-${sentAt}`,
+        msgType: 'text',
+        senderId: 'me',
+        senderName: 'Bạn',
+        text: cleanText,
+      },
+      ...current,
+    ].slice(0, 200));
+  }
+
   if (!loggedIn) {
     if (appOnly) {
       return (
@@ -1054,7 +1161,7 @@ export function MobilePwaApp({
               <Smartphone size={21} />
             </button>
           )}
-          <button className="icon-button" type="button" aria-label="Làm mới" onClick={() => loadDashboard().catch((error) => notify(error.message))}>
+          <button className="icon-button" type="button" aria-label="Làm mới" onClick={() => loadDashboard(token, {force: true}).catch((error) => notify(error.message))}>
             <RefreshCw size={21} />
           </button>
         </div>
@@ -1064,7 +1171,7 @@ export function MobilePwaApp({
         <section className="notice-strip">*Hãy luôn mở ứng dụng để không bỏ lỡ tin nhắn</section>
       )}
 
-      <main className={activeTab === 'messages' ? 'messages-main' : undefined}>
+      <main className={activeTab === 'messages' || activeTab === 'conversations' ? 'messages-main' : undefined}>
         {activeTab === 'watch' && (
           <WatchScreen
             canUseApp={canUseApp}
@@ -1119,7 +1226,7 @@ export function MobilePwaApp({
           />
         )}
         {activeTab === 'conversations' && (
-          <ConversationsScreen messages={messages} />
+          <ConversationsScreen messages={messages} onSendMessage={sendConversationMessage} />
         )}
         {activeTab === 'account' && (
           <AccountScreen
@@ -2048,10 +2155,18 @@ function MessagesScreen({
   );
 }
 
-function ConversationsScreen({messages}: {messages: ZaloMessage[]}) {
+function ConversationsScreen({
+  messages,
+  onSendMessage,
+}: {
+  messages: ZaloMessage[];
+  onSendMessage: (conversation: ConversationThread, text: string) => Promise<void>;
+}) {
   const [selectedConversationId, setSelectedConversationId] = useState('');
+  const [replyText, setReplyText] = useState('');
+  const [sending, setSending] = useState(false);
   const conversations = useMemo(() => {
-    const grouped = new Map<string, {id: string; title: string; type: 'group' | 'user'; latest: ZaloMessage; messages: ZaloMessage[]}>();
+    const grouped = new Map<string, ConversationThread>();
     for (const message of messages) {
       const id = message.conversationId || message.senderId || message.id;
       const current = grouped.get(id);
@@ -2077,9 +2192,59 @@ function ConversationsScreen({messages}: {messages: ZaloMessage[]}) {
   }, [messages]);
   const selectedConversation = conversations.find((conversation) => conversation.id === selectedConversationId);
 
+  async function handleSendMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedConversation || sending) return;
+    const text = replyText.trim();
+    if (!text) return;
+    setSending(true);
+    try {
+      await onSendMessage(selectedConversation, text);
+      setReplyText('');
+    } catch {
+      // The parent sender shows the toast.
+    } finally {
+      setSending(false);
+    }
+  }
+
+  if (selectedConversation) {
+    return (
+      <section className="panel conversation-chat-panel">
+        <header className="conversation-chat-header">
+          <button className="icon-button" type="button" aria-label="Quay lại danh sách hội thoại" onClick={() => setSelectedConversationId('')}>
+            <X size={20} />
+          </button>
+          <div className="history-chat-title">
+            <strong>{selectedConversation.title}</strong>
+            <span>{selectedConversation.type === 'group' ? 'Nhóm Zalo' : 'Người dùng'} · {selectedConversation.messages.length} tin trong phiên</span>
+          </div>
+        </header>
+        <div className="conversation-chat-body">
+          {selectedConversation.messages.map((message) => (
+            <div className={`chat-bubble ${message.senderId === 'me' ? 'outgoing' : 'incoming'}`} key={message.id}>
+              <p>{message.text}</p>
+              <small>{message.senderName || 'Zalo'} · {formatShortDateTime(message.createdAt)}</small>
+            </div>
+          ))}
+        </div>
+        <form className="conversation-compose" onSubmit={handleSendMessage}>
+          <input
+            value={replyText}
+            placeholder="Nhập tin nhắn..."
+            onChange={(event) => setReplyText(event.target.value)}
+          />
+          <button className="primary-button" type="submit" disabled={sending || !replyText.trim()}>
+            {sending ? 'Đang gửi' : 'Gửi'}
+          </button>
+        </form>
+      </section>
+    );
+  }
+
   return (
     <>
-      <section className="panel">
+      <section className="panel conversations-panel">
         {conversations.length ? (
           <div className="feed-list conversation-list">
             {conversations.map((conversation) => (
