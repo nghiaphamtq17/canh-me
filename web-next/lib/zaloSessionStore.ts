@@ -275,6 +275,7 @@ async function runLoginQr(session: ZaloSession, key: string, authHeader: string 
     const current = sessions.get(key);
     if (!current || current.sessionId !== session.sessionId) return;
     current.api = api;
+    await verifyZaloSession(current);
     current.status = 'logged_in';
     current.timings.loginResolved = Date.now();
     void saveZaloCredentials(authHeader, current).catch(() => undefined);
@@ -346,10 +347,12 @@ export async function restoreZaloSession(authHeader: string | null) {
       language: stored.credentials.language || 'vi',
       userAgent: stored.credentials.userAgent || USER_AGENT,
     });
+    await verifyZaloSession(session);
     session.status = 'logged_in';
-    session.timings.loginResolved = Date.now();
+    session.timings.restoreVerified = Date.now();
     emitSessionStatus(key, session);
     emitZaloEvent(key, 'zalo:logged_in', publicSession(session));
+    await saveZaloCredentials(authHeader, session).catch(() => undefined);
     await backendFetch('/zalo-session/restored', authHeader, {method: 'PATCH'}).catch(() => undefined);
     void prepareLoggedInSession(session, key);
     return publicSession(session);
@@ -363,6 +366,27 @@ export async function restoreZaloSession(authHeader: string | null) {
     }).catch(() => undefined);
     return publicSession(session);
   }
+}
+
+async function verifyZaloSession(session: ZaloSession) {
+  if (!session.api?.fetchAccountInfo) {
+    throw new Error('Không kiểm tra được phiên Zalo.');
+  }
+  const account = await session.api.fetchAccountInfo();
+  const profile = account?.profile || {};
+  const ownId = typeof session.api.getOwnId === 'function' ? session.api.getOwnId() : '';
+  session.scannedUser = {
+    avatar: profile.avatar || session.scannedUser?.avatar || '',
+    displayName:
+      profile.displayName ||
+      profile.zaloName ||
+      profile.username ||
+      session.scannedUser?.displayName ||
+      '',
+    id: String(profile.userId || ownId || session.scannedUser?.id || 'default'),
+  };
+  session.timings.accountVerified = Date.now();
+  return account;
 }
 
 async function prepareLoggedInSession(session: ZaloSession, key: string) {

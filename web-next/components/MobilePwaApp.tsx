@@ -551,7 +551,9 @@ export function MobilePwaApp({
       }
       return;
     }
-    setLinkedState(false);
+    if (status === 'error' || status === 'declined' || status === 'expired') {
+      setLinkedState(false);
+    }
     if (status === 'error' || status === 'declined' || status === 'expired') {
       setMessages([]);
     }
