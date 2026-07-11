@@ -111,7 +111,7 @@ function App() {
         throw new Error(data?.message || 'Không gửi được biên lai.');
       }
       snackbar.openSnackbar({
-        text: 'Đã gửi biên lai. Admin sẽ kiểm tra và kích hoạt gói.',
+        text: 'Đã gửi biên lai. Quản trị viên sẽ kiểm tra và kích hoạt gói.',
         type: 'success',
       });
       setReceipt(null);
@@ -184,7 +184,7 @@ function App() {
               {qrSource ? (
                 <img src={qrSource} alt="QR chuyển khoản" />
               ) : (
-                <span>Admin chưa cấu hình QR thanh toán.</span>
+                <span>Quản trị viên chưa cấu hình QR thanh toán.</span>
               )}
             </div>
             <p className="hint">

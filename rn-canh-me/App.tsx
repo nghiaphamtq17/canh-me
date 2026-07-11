@@ -190,6 +190,14 @@ function canListenForMessages(user: AuthUser) {
   );
 }
 
+function formatSubscriptionStatus(status: string) {
+  if (status === 'active') return 'Đã kích hoạt';
+  if (status === 'trial') return 'Dùng thử';
+  if (status === 'expired') return 'Đã hết hạn';
+  if (status === 'inactive') return 'Chưa kích hoạt';
+  return status || 'Chưa có gói';
+}
+
 function getTabTitle(tab: Tab) {
   const titles: Record<Tab, string> = {
     watch: 'Zalo Nhanh',
@@ -1318,7 +1326,7 @@ function App() {
       }
       setPaymentReceiptName(asset.fileName || 'Ảnh biên lai đã tải lên');
       setPaymentConfirmed(true);
-      setAuthStatus('Đã gửi ảnh biên lai. Admin sẽ kiểm tra và nâng cấp.');
+      setAuthStatus('Đã gửi ảnh biên lai. Quản trị viên sẽ kiểm tra và nâng cấp.');
     } catch (error) {
       setAuthStatus(String(error instanceof Error ? error.message : error));
     } finally {
@@ -1340,7 +1348,7 @@ function App() {
       normalizeBackendSettingsForCompare(backendSettings);
     lastSavedSettingsJsonRef.current = lastServerSettingsJsonRef.current;
     applyBackendSettings(backendSettings);
-    setSettingsSyncStatus('Đã tải cài đặt từ server.');
+    setSettingsSyncStatus('Đã tải cài đặt từ máy chủ.');
   }
 
   async function saveSettingsToBackend(
@@ -1358,7 +1366,7 @@ function App() {
     });
     const data = await response.json();
     if (!response.ok) {
-      throw new Error(data?.message || 'Không lưu được settings lên server.');
+      throw new Error(data?.message || 'Không lưu được cài đặt lên máy chủ.');
     }
     lastSavedSettingsJsonRef.current = payloadJson;
     lastServerSettingsJsonRef.current = payloadJson;
@@ -1645,7 +1653,7 @@ function App() {
           <Text style={styles.emptyTitle}>Cần nâng cấp để lắng nghe</Text>
           <Text style={styles.empty}>
             Gói trial chỉ dùng để xem tài khoản và chọn gói nâng cấp. Sau khi
-            admin kích hoạt gói, app mới lắng nghe nhóm và đẩy thông báo.
+            quản trị viên kích hoạt gói, ứng dụng mới lắng nghe nhóm và đẩy thông báo.
           </Text>
           <Pressable style={styles.primaryButtonWide} onPress={() => setTab('account')}>
             <Text style={styles.primaryText}>Chọn gói nâng cấp</Text>
@@ -2054,15 +2062,15 @@ function App() {
             title="Gói nâng cấp"
             value={
               activeSession.user.subscriptionPlanName ||
-              (isTrial ? 'Trial' : activeSession.user.subscriptionStatus)
+              (isTrial ? 'Dùng thử' : formatSubscriptionStatus(activeSession.user.subscriptionStatus))
             }
             onPress={() => {}}
           />
           {isTrial ? (
             <View style={styles.accountNotice}>
-              <Text style={styles.emptyTitle}>Trial chưa mở lắng nghe</Text>
+              <Text style={styles.emptyTitle}>Gói dùng thử chưa mở lắng nghe</Text>
               <Text style={styles.empty}>
-                Tài khoản trial không có hạn dùng và chưa được lắng nghe nhóm
+                Tài khoản dùng thử không có hạn dùng và chưa được lắng nghe nhóm
                 hoặc nhận thông báo. Hãy chọn một gói bên dưới để nâng cấp.
               </Text>
             </View>
@@ -2339,7 +2347,7 @@ function PlanPurchaseSection({
         <View style={styles.emptyStatePanel}>
           <Text style={styles.emptyStateTitle}>Chưa có gói đang mở bán</Text>
           <Text style={styles.empty}>
-            Admin cần bật ít nhất một gói để user có thể chọn mua.
+            Quản trị viên cần bật ít nhất một gói để người dùng có thể chọn mua.
           </Text>
         </View>
       ) : (
@@ -2384,7 +2392,7 @@ function PlanPurchaseSection({
                   Thanh toán gói {selectedPlan?.name || ''}
                 </Text>
                 <Text style={styles.paymentModalSubtitle}>
-                  Chuyển khoản theo QR và gửi ảnh biên lai để admin kiểm tra.
+                  Chuyển khoản theo QR và gửi ảnh biên lai để quản trị viên kiểm tra.
                 </Text>
               </View>
               <Pressable style={styles.modalCloseButton} onPress={onClosePayment}>
@@ -2401,7 +2409,7 @@ function PlanPurchaseSection({
               ) : (
                 <View style={styles.qrPlaceholder}>
                   <Text style={styles.qrPlaceholderText}>
-                    Admin chưa cấu hình ảnh QR chuyển khoản dùng chung.
+                    Quản trị viên chưa cấu hình ảnh QR chuyển khoản dùng chung.
                   </Text>
                 </View>
               )}

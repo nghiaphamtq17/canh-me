@@ -650,7 +650,7 @@ export function MobilePwaApp({
           note: `Next PWA - ${user?.phone || ''}`,
         }),
       });
-      notify('Đã gửi ảnh xác nhận. Admin sẽ kiểm tra và nâng cấp.');
+      notify('Đã gửi ảnh xác nhận. Quản trị viên sẽ kiểm tra và nâng cấp.');
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Không gửi được ảnh.');
     } finally {
@@ -1102,8 +1102,8 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
   ];
 
   const plans = [
-    {name: 'Trial', price: 'Dùng thử', suffix: '', details: ['Tạo tài khoản miễn phí', 'Làm quen giao diện và cấu hình']},
-    {name: 'Zalo Nhanh Pro', price: 'Theo gói', suffix: '', details: ['Mở lắng nghe tin nhắn', 'Thông báo và xác nhận nhanh', 'Lưu lịch sử cuốc đã nhận']},
+    {name: 'Dùng thử', price: 'Miễn phí', suffix: '', details: ['Tạo tài khoản miễn phí', 'Làm quen giao diện và cấu hình']},
+    {name: 'Gói nâng cao', price: 'Theo gói', suffix: '', details: ['Mở lắng nghe tin nhắn', 'Thông báo và xác nhận nhanh', 'Lưu lịch sử cuốc đã nhận']},
     {name: 'Đội xe', price: 'Liên hệ', suffix: '', details: ['Tư vấn cấu hình nhóm', 'Hỗ trợ thiết lập gói và thanh toán']},
   ];
 
@@ -1147,7 +1147,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
       <main className="landing-main" id="top">
         <section className="landing-hero">
           <div className="landing-copy">
-            <span className="landing-pill">PWA canh tin Zalo cho dịch vụ xe</span>
+            <span className="landing-pill">Ứng dụng web canh tin Zalo cho dịch vụ xe</span>
             <h1>Canh tin đặt xe trong nhóm Zalo nhanh hơn, ít bỏ lỡ hơn</h1>
             <p>
               Zalo Nhanh giúp tài xế và dịch vụ xe theo dõi nhóm Zalo, lọc đúng tin có nhu cầu đi xe, thông báo tức thời và phản hồi bằng mẫu xác nhận đã cấu hình.
@@ -1170,7 +1170,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
 
           <div className="landing-shot" aria-label="Giao diện dashboard Zalo Nhanh">
             <img
-              alt="Dashboard Zalo automation"
+              alt="Giao diện quản lý tin Zalo Nhanh"
               src="/landing/dashboard-preview.svg"
             />
             <div className="landing-speed-card">
@@ -1194,7 +1194,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           </div>
           <div>
             <strong>QR</strong>
-            <span>Thanh toán và gửi biên lai để admin kích hoạt gói.</span>
+            <span>Thanh toán và gửi biên lai để quản trị viên kích hoạt gói.</span>
           </div>
         </section>
 
@@ -1223,7 +1223,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
               <img src="/landing/link-zalo.svg" alt="Minh họa liên kết tài khoản Zalo bằng mã QR trong Zalo Nhanh" />
               <div>
                 <h3>Liên kết Zalo bằng QR</h3>
-                <p>User quét QR để đồng bộ nhóm Zalo, sau đó app giữ phiên liên kết nếu tài khoản vẫn hợp lệ.</p>
+                <p>Người dùng quét QR để đồng bộ nhóm Zalo, sau đó ứng dụng giữ phiên liên kết nếu tài khoản vẫn hợp lệ.</p>
               </div>
             </article>
             <article>
@@ -1234,10 +1234,10 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
               </div>
             </article>
             <article>
-              <img src="/landing/payment-activation.svg" alt="Minh họa thanh toán QR và admin kích hoạt gói Zalo Nhanh" />
+              <img src="/landing/payment-activation.svg" alt="Minh họa thanh toán QR và quản trị viên kích hoạt gói Zalo Nhanh" />
               <div>
                 <h3>Kích hoạt gói sử dụng</h3>
-                <p>User chọn gói, chuyển khoản QR và gửi biên lai để admin kiểm tra rồi mở quyền lắng nghe.</p>
+                <p>Người dùng chọn gói, chuyển khoản QR và gửi biên lai để quản trị viên kiểm tra rồi mở quyền lắng nghe.</p>
               </div>
             </article>
           </div>
@@ -1275,13 +1275,13 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
         <section className="landing-section landing-workflow" id="workflow">
           <div className="landing-section-head">
             <h2>Quy trình sử dụng</h2>
-            <p>Home Page nên nói rõ người dùng sẽ làm gì sau khi đăng ký, để họ hiểu app không phải chatbot marketing đại trà.</p>
+            <p>Trang chủ nên nói rõ người dùng sẽ làm gì sau khi đăng ký, để họ hiểu Zalo Nhanh không phải công cụ nhắn tin quảng cáo đại trà.</p>
           </div>
           <div className="landing-workflow-grid">
             {[
-              ['1', 'Đăng ký bằng số điện thoại', 'Tài khoản bắt đầu ở trạng thái trial, sau đó có thể nâng cấp gói để mở lắng nghe.'],
-              ['2', 'Liên kết Zalo bằng QR', 'App tạo QR đăng nhập Zalo và đồng bộ danh sách nhóm thật về tài khoản.'],
-              ['3', 'Chọn nhóm cần canh', 'Bật canh cho nhóm có khách, tắt nhóm nhiễu để feed chỉ còn tin đáng xử lý.'],
+              ['1', 'Đăng ký bằng số điện thoại', 'Tài khoản bắt đầu ở trạng thái dùng thử, sau đó có thể nâng cấp gói để mở lắng nghe.'],
+              ['2', 'Liên kết Zalo bằng QR', 'Ứng dụng tạo QR đăng nhập Zalo và đồng bộ danh sách nhóm thật về tài khoản.'],
+              ['3', 'Chọn nhóm cần canh', 'Bật canh cho nhóm có khách, tắt nhóm nhiễu để danh sách chỉ còn tin đáng xử lý.'],
               ['4', 'Lọc tin và xác nhận', 'Tin khớp từ khóa hiển thị nổi bật, có nút xác nhận, tự bỏ qua và lưu lịch sử.'],
             ].map(([step, title, body]) => (
               <article key={step}>
@@ -1301,7 +1301,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           <div className="landing-video-placeholder" aria-label="Khung trống để thêm video hướng dẫn">
             <div>
               <strong>Chưa thêm video</strong>
-              <span>Note: bạn sẽ tự bổ sung video hướng dẫn vào khu vực này.</span>
+              <span>Ghi chú: bạn sẽ tự bổ sung video hướng dẫn vào khu vực này.</span>
             </div>
           </div>
         </section>
@@ -1309,7 +1309,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
         <section className="landing-section" id="pricing">
           <div className="landing-section-head">
             <h2>Gói dùng và kích hoạt</h2>
-            <p>Trial dùng để làm quen. Khi cần lắng nghe tin nhắn, user chọn gói, chuyển khoản QR và gửi biên lai để admin duyệt.</p>
+            <p>Gói dùng thử dành cho bước làm quen. Khi cần lắng nghe tin nhắn, người dùng chọn gói, chuyển khoản QR và gửi biên lai để quản trị viên duyệt.</p>
           </div>
           <div className="landing-price-grid">
             {plans.map((plan, index) => (
@@ -1345,12 +1345,12 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
             <p>Không. Bạn chọn nhóm cần theo dõi và cấu hình bộ lọc từ khóa. Tin không khớp hoặc chứa từ khóa loại trừ sẽ được bỏ qua.</p>
           </details>
           <details>
-            <summary>Trial có lắng nghe tin nhắn không?</summary>
-            <p>Trial dùng để đăng ký và làm quen. Quyền lắng nghe/thông báo được mở theo gói active do admin kích hoạt.</p>
+            <summary>Gói dùng thử có lắng nghe tin nhắn không?</summary>
+            <p>Gói dùng thử dùng để đăng ký và làm quen. Quyền lắng nghe/thông báo được mở theo gói đã kích hoạt do quản trị viên duyệt.</p>
           </details>
           <details>
             <summary>Thanh toán hiện xử lý thế nào?</summary>
-            <p>Hiện flow chính là QR chuyển khoản và gửi biên lai. Admin kiểm tra biên lai rồi kích hoạt gói cho tài khoản.</p>
+            <p>Hiện quy trình chính là QR chuyển khoản và gửi biên lai. Quản trị viên kiểm tra biên lai rồi kích hoạt gói cho tài khoản.</p>
           </details>
         </section>
 
@@ -1415,8 +1415,8 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           <span>Giải pháp canh tin Zalo, lọc tin đặt xe và phản hồi nhanh cho dịch vụ xe.</span>
         </div>
         <nav>
-          <a href="#top">Driver Portal</a>
-          <a href="#contact">Support</a>
+          <a href="#top">Cổng tài xế</a>
+          <a href="#contact">Hỗ trợ</a>
         </nav>
       </footer>
     </div>
@@ -1464,7 +1464,7 @@ function AuthGate({
           <img className="brand-logo-mark" src="/brand/zalo-nhanh-mark.svg" alt="" aria-hidden="true" />
           <span>
             <strong>Zalo Nhanh</strong>
-            <small>Lang nghe nhom Zalo</small>
+            <small>Lắng nghe nhóm Zalo</small>
           </span>
         </div>
         <button className="auth-back-button" type="button" onClick={onBackToHome}>
@@ -1566,7 +1566,7 @@ function InstallShortcutModal({
       <div className="install-sheet">
         <div className="panel-title">
           <div>
-            <p className="eyebrow">Shortcut</p>
+            <p className="eyebrow">Lối tắt</p>
             <h2>{isIos ? 'Thêm vào màn hình chính' : 'Cài Zalo Nhanh'}</h2>
           </div>
           <button className="icon-button" type="button" aria-label="Đóng" onClick={onClose}>
@@ -1709,7 +1709,7 @@ function UpgradeRequiredCard({onOpenAccount}: {onOpenAccount: () => void}) {
     <section className="empty-card">
       <h2>Cần nâng cấp để lắng nghe</h2>
       <p>
-        Gói trial chỉ dùng để xem tài khoản và chọn gói nâng cấp. Sau khi admin kích hoạt gói,
+        Gói dùng thử chỉ dùng để xem tài khoản và chọn gói nâng cấp. Sau khi quản trị viên kích hoạt gói,
         app mới lắng nghe nhóm và đẩy thông báo.
       </p>
       <button className="primary-button" type="button" onClick={onOpenAccount}>
@@ -2133,7 +2133,7 @@ function AccountScreen({
         <div className="metric-grid">
           <div className="metric">
             <span>Gói</span>
-            <strong>{isTrial ? 'Trial' : user.subscriptionPlanName || user.subscriptionStatus}</strong>
+            <strong>{isTrial ? 'Dùng thử' : user.subscriptionPlanName || formatSubscriptionStatus(user.subscriptionStatus)}</strong>
           </div>
           <div className="metric">
             <span>Hạn dùng</span>
@@ -2144,7 +2144,7 @@ function AccountScreen({
             <strong>{user.subscriptionPlanNotificationsEnabled ? 'Đã mở' : 'Chưa mở'}</strong>
           </div>
         </div>
-        {isTrial && <p className="notice">Trial chưa mở lắng nghe. Hãy chọn gói để nâng cấp.</p>}
+        {isTrial && <p className="notice">Gói dùng thử chưa mở lắng nghe. Hãy chọn gói để nâng cấp.</p>}
       </section>
       <section className="panel">
         <div className="panel-title">
@@ -2176,7 +2176,7 @@ function AccountScreen({
         ) : (
           <p className="muted">Chưa tải được bảng giá từ backend.</p>
         )}
-        {!paymentConfig.qrImageUrl && <p className="notice">Nếu API chưa có QR, modal sẽ hiển thị trạng thái chờ cấu hình.</p>}
+        {!paymentConfig.qrImageUrl && <p className="notice">Nếu hệ thống chưa có QR, khung thanh toán sẽ hiển thị trạng thái chờ cấu hình.</p>}
       </section>
       <section className="panel">
         {linked ? (
@@ -2220,7 +2220,7 @@ function PaymentModal({
         </div>
         <p className="price">{formatPrice(plan.price)} / {plan.periodLabel || 'Gói'}</p>
         <div className="qr-box">
-          {qrSource ? <img src={qrSource} alt="QR chuyển khoản" /> : <span>Admin chưa cấu hình QR chuyển khoản</span>}
+          {qrSource ? <img src={qrSource} alt="QR chuyển khoản" /> : <span>Quản trị viên chưa cấu hình QR chuyển khoản</span>}
         </div>
         <p className="notice">Nội dung chuyển khoản: {plan.name} - {user?.phone || 'số điện thoại tài khoản'}.</p>
         <label className="field">
@@ -2473,6 +2473,14 @@ function canListenForMessages(user: User) {
     !isSubscriptionExpired(user) &&
     user.subscriptionPlanNotificationsEnabled !== false
   );
+}
+
+function formatSubscriptionStatus(status: string) {
+  if (status === 'active') return 'Đã kích hoạt';
+  if (status === 'trial') return 'Dùng thử';
+  if (status === 'expired') return 'Đã hết hạn';
+  if (status === 'inactive') return 'Chưa kích hoạt';
+  return status || 'Chưa có gói';
 }
 
 function normalizeSettings(value: Partial<UserSettings> | null | undefined): UserSettings {

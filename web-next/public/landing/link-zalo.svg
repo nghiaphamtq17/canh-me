@@ -4,18 +4,18 @@
   <rect x="80" y="86" width="172" height="248" rx="18" fill="#FFFFFF"/>
   <rect x="112" y="118" width="108" height="108" rx="10" fill="#E6F6FF"/>
   <path d="M128 134H158V164H128V134ZM174 134H204V164H174V134ZM128 180H158V210H128V180ZM176 178H190V192H176V178ZM194 194H208V208H194V194ZM160 162H176V178H160V162ZM160 196H176V212H160V196Z" fill="#0068FF"/>
-  <text x="109" y="268" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="900">Quet QR Zalo</text>
-  <text x="109" y="296" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700">Lien ket tai khoan an toan</text>
+  <text x="109" y="268" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="20" font-weight="900">Quét QR Zalo</text>
+  <text x="109" y="296" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="14" font-weight="700">Liên kết tài khoản an toàn</text>
   <rect x="334" y="86" width="250" height="76" rx="18" fill="#FFFFFF"/>
   <rect x="334" y="190" width="250" height="76" rx="18" fill="#FFFFFF"/>
   <rect x="334" y="294" width="250" height="76" rx="18" fill="#FFFFFF"/>
   <circle cx="374" cy="124" r="16" fill="#0068FF"/>
   <circle cx="374" cy="228" r="16" fill="#18BFFF"/>
   <circle cx="374" cy="332" r="16" fill="#15C7A8"/>
-  <text x="410" y="118" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Dang nhap bang QR</text>
-  <text x="410" y="144" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Lay phien Zalo de dong bo nhom</text>
-  <text x="410" y="222" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Dong bo danh sach nhom</text>
-  <text x="410" y="248" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Chi hien nhom can theo doi</text>
-  <text x="410" y="326" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Giu lien ket ben vung</text>
-  <text x="410" y="352" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Tu khoi phuc neu phien con hop le</text>
+  <text x="410" y="118" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Đăng nhập bằng QR</text>
+  <text x="410" y="144" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Lấy phiên Zalo để đồng bộ nhóm</text>
+  <text x="410" y="222" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Đồng bộ danh sách nhóm</text>
+  <text x="410" y="248" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Chỉ hiện nhóm cần theo dõi</text>
+  <text x="410" y="326" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="18" font-weight="900">Giữ liên kết bền vững</text>
+  <text x="410" y="352" fill="#64748B" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Tự khôi phục nếu phiên còn hợp lệ</text>
 </svg>

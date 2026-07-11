@@ -2,15 +2,15 @@
   <rect width="640" height="420" rx="28" fill="#F5FBFF"/>
   <rect x="46" y="48" width="548" height="324" rx="24" fill="#07111F"/>
   <rect x="76" y="86" width="488" height="54" rx="16" fill="#101C2A"/>
-  <text x="104" y="120" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="800">Tim nhom Zalo / tu khoa</text>
+  <text x="104" y="120" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="16" font-weight="800">Tìm nhóm Zalo / từ khóa</text>
   <rect x="76" y="170" width="488" height="66" rx="16" fill="#132235"/>
-  <text x="104" y="198" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="900">Can xe di san bay Noi Bai 19h</text>
-  <text x="104" y="222" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Khop: can xe, san bay, 19h</text>
+  <text x="104" y="198" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="900">Cần xe đi sân bay Nội Bài 19h</text>
+  <text x="104" y="222" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Khớp: cần xe, sân bay, 19h</text>
   <rect x="452" y="187" width="78" height="32" rx="10" fill="#15C7A8"/>
   <text x="473" y="209" fill="#041018" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="900">Nhan</text>
   <rect x="76" y="258" width="488" height="66" rx="16" fill="#101C2A"/>
-  <text x="104" y="286" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="900">Full xe roi, cam on anh em</text>
-  <text x="104" y="310" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Loai tru: full, da nhan, huy</text>
+  <text x="104" y="286" fill="#F8FAFC" font-family="Inter, Arial, sans-serif" font-size="17" font-weight="900">Xe đã đủ, cảm ơn anh em</text>
+  <text x="104" y="310" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="13" font-weight="700">Loại trừ: đã nhận, đủ xe, hủy</text>
   <rect x="452" y="275" width="78" height="32" rx="10" fill="#24344A"/>
   <text x="470" y="297" fill="#CBD5E1" font-family="Inter, Arial, sans-serif" font-size="12" font-weight="900">Bo qua</text>
   <path d="M120 356C176 334 214 334 270 356C326 378 370 378 430 352" stroke="#18BFFF" stroke-width="8" stroke-linecap="round"/>
