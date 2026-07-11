@@ -129,9 +129,16 @@ function App() {
     <Page className="mini-page">
       <section className="hero">
         <span className="brand-mark" aria-hidden="true">
-          <span className="brand-bubble" />
-          <span className="brand-bolt" />
-          <span className="brand-text">ZN</span>
+          <svg viewBox="0 0 512 512" focusable="false">
+            <rect x="18" y="18" width="476" height="476" rx="118" />
+            <circle cx="258" cy="252" r="130" />
+            <circle cx="258" cy="252" r="92" />
+            <path className="brand-z" d="M152 170H274C289 170 296 188 286 199L177 323H292" />
+            <path className="brand-n" d="M306 330V184L383 325L399 181" />
+            <path className="brand-arrow" d="M386 161L405 181L377 188L386 161Z" />
+            <circle className="brand-dot-a" cx="334" cy="246" r="10" />
+            <circle className="brand-dot-b" cx="365" cy="292" r="8" />
+          </svg>
         </span>
         <div>
           <p>Zalo Nhanh</p>

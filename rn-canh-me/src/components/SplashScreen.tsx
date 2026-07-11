@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText} from 'react-native-svg';
+import Svg, {Circle, Defs, LinearGradient, Path, Rect, Stop} from 'react-native-svg';
 import {APP_TAGLINE} from '../constants';
 
 const ATMOSPHERE_DOTS = [
@@ -163,32 +163,39 @@ function ZaloNhanhLogo({size = 96}: {size?: number}) {
     <Svg width={size} height={size} viewBox="0 0 512 512" fill="none">
       <Defs>
         <LinearGradient id="zn-bg" x1="80" y1="48" x2="448" y2="464">
-          <Stop offset="0" stopColor="#096BFF" />
-          <Stop offset="0.58" stopColor="#1698FF" />
-          <Stop offset="1" stopColor="#16D6B2" />
+          <Stop offset="0" stopColor="#FFFFFF" />
+          <Stop offset="0.54" stopColor="#F1FCFF" />
+          <Stop offset="1" stopColor="#DDF9F4" />
+        </LinearGradient>
+        <LinearGradient id="zn-stroke" x1="126" y1="162" x2="404" y2="342">
+          <Stop offset="0" stopColor="#0068FF" />
+          <Stop offset="0.46" stopColor="#18BFFF" />
+          <Stop offset="1" stopColor="#15C7A8" />
         </LinearGradient>
       </Defs>
       <Rect width="512" height="512" rx="124" fill="url(#zn-bg)" />
-      <Circle cx="410" cy="96" r="92" fill="#FFFFFF" opacity={0.14} />
-      <Circle cx="102" cy="408" r="120" fill="#001B57" opacity={0.16} />
+      <Rect x="10" y="10" width="492" height="492" rx="116" stroke="#BDEFFF" strokeWidth={12} />
+      <Circle cx="258" cy="252" r="130" stroke="#18BFFF" strokeWidth={9} opacity={0.16} />
+      <Circle cx="258" cy="252" r="100" stroke="#18BFFF" strokeWidth={8} opacity={0.2} />
+      <Circle cx="258" cy="252" r="70" stroke="#18BFFF" strokeWidth={7} opacity={0.22} />
       <Path
-        d="M141 162C141 130.52 166.52 105 198 105H314C345.48 105 371 130.52 371 162V232C371 263.48 345.48 289 314 289H252L188 337V289H198C166.52 289 141 263.48 141 232V162Z"
-        fill="white"
+        d="M152 170H274C289 170 296 188 286 199L177 323H292"
+        stroke="url(#zn-stroke)"
+        strokeWidth={38}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
       <Path
-        d="M270 132L202 219H252L230 292L318 191H263L270 132Z"
+        d="M306 330V184L383 325L399 181"
         fill="#096BFF"
+        stroke="#0068FF"
+        strokeWidth={32}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
-      <SvgText
-        x="256"
-        y="409"
-        fill="white"
-        fontSize="88"
-        fontWeight="900"
-        letterSpacing="-5"
-        textAnchor="middle">
-        ZN
-      </SvgText>
+      <Path d="M386 161L405 181L377 188L386 161Z" fill="#0068FF" />
+      <Circle cx="334" cy="246" r="10" fill="#18BFFF" />
+      <Circle cx="365" cy="292" r="8" fill="#15C7A8" />
     </Svg>
   );
 }

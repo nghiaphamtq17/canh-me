@@ -1,15 +1,25 @@
 <svg width="780" height="180" viewBox="0 0 780 180" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="zn-logo-bg" x1="22" y1="10" x2="164" y2="170" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#096BFF"/>
-      <stop offset="0.58" stop-color="#1698FF"/>
-      <stop offset="1" stop-color="#16D6B2"/>
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.54" stop-color="#F1FCFF"/>
+      <stop offset="1" stop-color="#DDF9F4"/>
+    </linearGradient>
+    <linearGradient id="zn-logo-stroke" x1="42" y1="62" x2="145" y2="126" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0068FF"/>
+      <stop offset="0.48" stop-color="#18BFFF"/>
+      <stop offset="1" stop-color="#15C7A8"/>
     </linearGradient>
   </defs>
-  <rect x="10" y="10" width="160" height="160" rx="40" fill="url(#zn-logo-bg)"/>
-  <path d="M54 61C54 49.4 63.4 40 75 40H105C116.6 40 126 49.4 126 61V87C126 98.6 116.6 108 105 108H90L66 126V108H75C63.4 108 54 98.6 54 87V61Z" fill="white"/>
-  <path d="M95 50L70 82H89L81 109L114 72H93L95 50Z" fill="#096BFF"/>
-  <text x="90" y="148" fill="white" font-family="Inter, Arial, sans-serif" font-size="31" font-weight="900" letter-spacing="-2" text-anchor="middle">ZN</text>
-  <text x="205" y="89" fill="#0052CC" font-family="Inter, Arial, sans-serif" font-size="58" font-weight="900" letter-spacing="-2">Zalo Nhanh</text>
-  <text x="208" y="129" fill="#526173" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="800">Canh tin Zalo cho dịch vụ xe</text>
+  <rect x="12" y="12" width="156" height="156" rx="39" fill="url(#zn-logo-bg)"/>
+  <rect x="12" y="12" width="156" height="156" rx="39" stroke="#BDEFFF" stroke-width="4"/>
+  <circle cx="90" cy="90" r="45" stroke="#18BFFF" stroke-width="4" opacity="0.18"/>
+  <circle cx="90" cy="90" r="32" stroke="#18BFFF" stroke-width="3" opacity="0.24"/>
+  <path d="M52 64H94C101 64 104 72 99 77L62 121H101" stroke="url(#zn-logo-stroke)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M106 124V66L134 123L141 64" stroke="#0068FF" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M136 56L144 64L132 67L136 56Z" fill="#0068FF"/>
+  <circle cx="116" cy="90" r="4" fill="#18BFFF"/>
+  <circle cx="127" cy="108" r="3.5" fill="#15C7A8"/>
+  <text x="205" y="86" fill="#07111F" font-family="Inter, Arial, sans-serif" font-size="56" font-weight="900" letter-spacing="-2">Zalo <tspan fill="#0068FF">Nhanh</tspan></text>
+  <text x="208" y="127" fill="#526173" font-family="Inter, Arial, sans-serif" font-size="23" font-weight="800">Canh tin Zalo cho dịch vụ xe</text>
 </svg>

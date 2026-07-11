@@ -32,67 +32,62 @@ body {
 }
 
 .brand-mark {
-  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
-  overflow: hidden;
   border-radius: 12px;
-  color: #fff;
-  background: linear-gradient(135deg, #1677ff, #10b981);
+  background: linear-gradient(135deg, #fff, #ddf9f4);
+  border: 1px solid #bdefff;
   box-shadow: 0 10px 24px rgba(22, 119, 255, 0.22);
-  font-weight: 900;
 }
 
-.brand-mark::before {
-  content: "";
-  position: absolute;
-  top: -12px;
-  right: -12px;
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+.brand-mark svg {
+  width: 100%;
+  height: 100%;
 }
 
-.brand-bubble {
-  position: absolute;
-  top: 9px;
-  left: 11px;
-  width: 22px;
-  height: 18px;
-  border-radius: 7px;
-  background: #fff;
+.brand-mark rect {
+  fill: transparent;
 }
 
-.brand-bubble::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  bottom: -5px;
-  border-top: 7px solid #fff;
-  border-right: 8px solid transparent;
+.brand-mark circle {
+  fill: none;
+  stroke: #18bfff;
+  stroke-width: 12;
+  opacity: 0.18;
 }
 
-.brand-bolt {
-  position: absolute;
-  top: 12px;
-  left: 18px;
-  width: 10px;
-  height: 15px;
-  background: #1677ff;
-  clip-path: polygon(55% 0, 0 58%, 45% 58%, 25% 100%, 100% 42%, 55% 42%);
+.brand-z {
+  fill: none;
+  stroke: #08a9ff;
+  stroke-width: 42;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.brand-text {
-  position: absolute;
-  bottom: 5px;
-  left: 0;
-  right: 0;
-  font-size: 10px;
-  letter-spacing: -0.6px;
-  text-align: center;
+.brand-n {
+  fill: none;
+  stroke: #0068ff;
+  stroke-width: 34;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.brand-arrow {
+  fill: #0068ff;
+}
+
+.brand-dot-a {
+  fill: #18bfff;
+  opacity: 1;
+  stroke: none;
+}
+
+.brand-dot-b {
+  fill: #15c7a8;
+  opacity: 1;
+  stroke: none;
 }
 
 .hero p,
