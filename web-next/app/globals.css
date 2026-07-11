@@ -798,6 +798,15 @@ button {
   font-weight: 900;
 }
 
+.landing-contact-lines a {
+  color: #ffffff;
+  text-decoration: none;
+}
+
+.landing-contact-lines a:hover {
+  text-decoration: underline;
+}
+
 .landing-contact-form {
   display: grid;
   gap: 14px;

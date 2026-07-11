@@ -27,6 +27,11 @@ const API_BASE_KEY = 'canh-me-next-api-base';
 const LINKED_KEY = 'canh-me-next-linked';
 const ACTIVE_ZALO_ACCOUNT_KEY = 'canh-me-next-active-zalo-account';
 const INSTALL_HINT_DISMISSED_KEY = 'canh-me-next-shortcut-icon-dismissed';
+const CONTACT_PHONE = '0823675541';
+const CONTACT_PHONE_DISPLAY = '0823 675 541';
+const CONTACT_PHONE_TEL = '+84823675541';
+const FACEBOOK_FANPAGE_URL = 'https://www.facebook.com/profile.php?id=61591553682945';
+const ZALO_CONTACT_URL = 'https://zalo.me/0823675541';
 
 type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
 type AuthMode = 'login' | 'register';
@@ -1386,8 +1391,13 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
               <h2>Liên hệ với chúng tôi</h2>
               <p>Bạn chạy xe dịch vụ, xe ghép hoặc quản lý nhóm tài xế? Để lại thông tin để được tư vấn cách cấu hình nhóm, từ khóa và gói dùng phù hợp.</p>
               <div className="landing-contact-lines">
-                <span>090 123 4567</span>
-                <span>support@zaloauto.vn</span>
+                <a href={`tel:${CONTACT_PHONE_TEL}`}>Điện thoại: {CONTACT_PHONE_DISPLAY}</a>
+                <a href={ZALO_CONTACT_URL} target="_blank" rel="noreferrer">
+                  Zalo hỗ trợ: {CONTACT_PHONE}
+                </a>
+                <a href={FACEBOOK_FANPAGE_URL} target="_blank" rel="noreferrer">
+                  Fanpage Zalo Nhanh
+                </a>
               </div>
             </div>
             <form className="landing-contact-form" onSubmit={(event) => event.preventDefault()}>
@@ -1417,6 +1427,12 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
         <nav>
           <a href="#top">Cổng tài xế</a>
           <a href="#contact">Hỗ trợ</a>
+          <a href={ZALO_CONTACT_URL} target="_blank" rel="noreferrer">
+            Zalo {CONTACT_PHONE_DISPLAY}
+          </a>
+          <a href={FACEBOOK_FANPAGE_URL} target="_blank" rel="noreferrer">
+            Fanpage
+          </a>
         </nav>
       </footer>
     </div>

@@ -1,14 +1,33 @@
 import {MobilePwaApp} from '@/components/MobilePwaApp';
 import {siteName, siteUrl} from '@/lib/posts';
 
+const facebookFanpageUrl = 'https://www.facebook.com/profile.php?id=61591553682945';
+const contactPhone = '+84823675541';
+
 export default function Home() {
   const jsonLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      name: siteName,
+      url: siteUrl,
+      telephone: contactPhone,
+      contactPoint: {
+        '@type': 'ContactPoint',
+        telephone: contactPhone,
+        contactType: 'customer support',
+        areaServed: 'VN',
+        availableLanguage: ['vi'],
+      },
+      sameAs: [facebookFanpageUrl],
+    },
     {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
       name: siteName,
       url: siteUrl,
       inLanguage: 'vi-VN',
+      sameAs: [facebookFanpageUrl],
     },
     {
       '@context': 'https://schema.org',
@@ -25,6 +44,7 @@ export default function Home() {
         description: 'Dùng thử miễn phí, nâng cấp gói khi cần mở lắng nghe tin nhắn.',
       },
       url: siteUrl,
+      sameAs: [facebookFanpageUrl],
     },
     {
       '@context': 'https://schema.org',
