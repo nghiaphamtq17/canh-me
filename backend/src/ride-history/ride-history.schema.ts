@@ -27,6 +27,9 @@ export class RideHistory {
   text!: string;
 
   @Prop({trim: true, default: ''})
+  replyText!: string;
+
+  @Prop({trim: true, default: ''})
   msgType!: string;
 
   @Prop({required: true})

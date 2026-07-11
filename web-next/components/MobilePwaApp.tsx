@@ -95,6 +95,20 @@ type ZaloMessage = {
   text: string;
 };
 
+type RideHistoryItem = {
+  _id?: string;
+  conversationId: string;
+  conversationTitle: string;
+  createdAt?: string;
+  messageCreatedAt?: string;
+  messageId: string;
+  msgType?: string;
+  replyText?: string;
+  senderId?: string;
+  senderName?: string;
+  text: string;
+};
+
 type NotificationSoundType = 'default' | 'beep' | 'silent' | 'custom';
 
 type UserSettings = {
@@ -213,6 +227,8 @@ export function MobilePwaApp({
   const [groups, setGroups] = useState<ZaloGroup[]>([]);
   const [linked, setLinked] = useState(false);
   const [messages, setMessages] = useState<ZaloMessage[]>([]);
+  const [rideHistory, setRideHistory] = useState<RideHistoryItem[]>([]);
+  const [selectedRideHistory, setSelectedRideHistory] = useState<RideHistoryItem | null>(null);
   const [qrCode, setQrCode] = useState('');
   const [qrImage, setQrImage] = useState('');
   const [zaloStatus, setZaloStatus] = useState('idle');
@@ -319,6 +335,13 @@ export function MobilePwaApp({
   useEffect(() => {
     if (activeTab !== 'settings') setSettingsPage('home');
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'messages' && messageSubTab === 'history' && token && canUseApp) {
+      loadRideHistory().catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, canUseApp, messageSubTab, token]);
 
   useEffect(() => {
     if (!token || !canUseApp) return;
@@ -574,6 +597,7 @@ export function MobilePwaApp({
         await loadStoredZaloGroups(savedZaloAccount, authToken);
       }
       if (me && canListenForMessages(me)) {
+        await loadRideHistory(authToken);
         const restoredState = await zaloFetch('/api/zalo/restore', {method: 'POST'}, authToken).catch(() => null);
         if (restoredState) applyZaloLinkState(restoredState);
       }
@@ -676,6 +700,12 @@ export function MobilePwaApp({
 
   async function refreshZaloData(account = zaloAccountRef.current) {
     await Promise.all([loadZaloGroups(account), loadZaloMessages()]);
+  }
+
+  async function loadRideHistory(authToken = token) {
+    if (!authToken) return;
+    const data = await apiFetch<{items?: RideHistoryItem[]}>('/ride-history?limit=50', {}, authToken).catch(() => ({items: []}));
+    setRideHistory(Array.isArray(data.items) ? data.items : []);
   }
 
   async function loadZaloGroups(account = zaloAccountRef.current) {
@@ -844,6 +874,7 @@ export function MobilePwaApp({
           }),
         });
         await Promise.all([consumeUsage(message.id), saveRideHistory(message)]);
+        loadRideHistory().catch(() => undefined);
         setPendingReplyIds((current) => {
           const next = new Set(current);
           next.delete(message.id);
@@ -886,7 +917,8 @@ export function MobilePwaApp({
   }
 
   async function saveRideHistory(message: ZaloMessage) {
-    return apiFetch('/ride-history', {
+    const replyText = settings.replyTemplate || 'Em xác nhận ạ';
+    const saved = await apiFetch<RideHistoryItem>('/ride-history', {
       method: 'POST',
       body: JSON.stringify({
         conversationId: message.conversationId,
@@ -894,11 +926,17 @@ export function MobilePwaApp({
         createdAt: message.createdAt,
         messageId: message.id,
         msgType: message.msgType,
+        replyText,
         senderId: message.senderId,
         senderName: message.senderName,
         text: message.text,
       }),
     });
+    setRideHistory((current) => [
+      saved,
+      ...current.filter((item) => item.messageId !== saved.messageId),
+    ].slice(0, 50));
+    return saved;
   }
 
   if (!loggedIn) {
@@ -983,9 +1021,10 @@ export function MobilePwaApp({
             linked={linked}
             messageSubTab={messageSubTab}
             groups={groups}
-            messages={messages}
+            rideHistory={rideHistory}
             searchValue={messageSearch}
             onMessageSubTabChange={setMessageSubTab}
+            onOpenHistoryChat={setSelectedRideHistory}
             onOpenAccount={() => setActiveTab('account')}
             onOpenWatch={() => setActiveTab('watch')}
             onSearchChange={setMessageSearch}
@@ -1065,6 +1104,13 @@ export function MobilePwaApp({
           user={user}
           onClose={() => setSelectedPlan(null)}
           onSubmit={submitReceipt}
+        />
+      )}
+
+      {selectedRideHistory && (
+        <HistoryChatSheet
+          item={selectedRideHistory}
+          onClose={() => setSelectedRideHistory(null)}
         />
       )}
 
@@ -1802,9 +1848,10 @@ function MessagesScreen({
   groups,
   linked,
   messageSubTab,
-  messages,
+  rideHistory,
   searchValue,
   onMessageSubTabChange,
+  onOpenHistoryChat,
   onOpenAccount,
   onOpenWatch,
   onSearchChange,
@@ -1814,9 +1861,10 @@ function MessagesScreen({
   groups: ZaloGroup[];
   linked: boolean;
   messageSubTab: 'all' | 'watching' | 'history';
-  messages: ZaloMessage[];
+  rideHistory: RideHistoryItem[];
   searchValue: string;
   onMessageSubTabChange: (value: 'all' | 'watching' | 'history') => void;
+  onOpenHistoryChat: (item: RideHistoryItem) => void;
   onOpenAccount: () => void;
   onOpenWatch: () => void;
   onSearchChange: (value: string) => void;
@@ -1844,13 +1892,13 @@ function MessagesScreen({
         ),
       )
     : tabGroups;
-  const visibleMessages = normalizedSearch
-    ? messages.filter((message) =>
-        [message.conversationTitle, message.senderName, message.text].some((value) =>
+  const visibleRideHistory = normalizedSearch
+    ? rideHistory.filter((item) =>
+        [item.conversationTitle, item.senderName || '', item.text, item.replyText || ''].some((value) =>
           value.toLowerCase().includes(normalizedSearch),
         ),
       )
-    : messages;
+    : rideHistory;
   return (
     <div className="messages-screen">
       {!linked && hasSavedGroups && (
@@ -1887,17 +1935,18 @@ function MessagesScreen({
       </section>
       <section className="panel messages-results">
         {messageSubTab === 'history' ? (
-          visibleMessages.length ? (
-            <div className="feed-list">
-              {visibleMessages.map((message) => (
-                <RideCard
-                  key={message.id}
-                  message={message}
+          visibleRideHistory.length ? (
+            <div className="feed-list history-list">
+              {visibleRideHistory.map((item) => (
+                <HistoryRideCard
+                  item={item}
+                  key={item._id || item.messageId}
+                  onOpen={() => onOpenHistoryChat(item)}
                 />
               ))}
             </div>
           ) : (
-            <p className="muted">{searchValue ? 'Không tìm thấy tin nhắn phù hợp.' : 'Chưa có lịch sử tin nhắn.'}</p>
+            <p className="muted">{searchValue ? 'Không tìm thấy lịch sử phù hợp.' : 'Chưa có lịch sử nhận cuốc.'}</p>
           )
         ) : (
           visibleGroups.length ? (
@@ -2340,6 +2389,66 @@ function RideCard({
   );
 }
 
+function HistoryRideCard({
+  item,
+  onOpen,
+}: {
+  item: RideHistoryItem;
+  onOpen: () => void;
+}) {
+  const replyText = item.replyText || 'Chưa lưu nội dung trả lời';
+  return (
+    <button className="history-card" type="button" onClick={onOpen}>
+      <span className="history-card-avatar">{(item.senderName || item.conversationTitle || 'Z').slice(0, 1)}</span>
+      <span className="history-card-main">
+        <span className="history-card-head">
+          <strong>{item.senderName || 'Khách Zalo'}</strong>
+          <small>{formatShortDateTime(item.messageCreatedAt || item.createdAt)}</small>
+        </span>
+        <span className="history-card-group">{item.conversationTitle}</span>
+        <span className="history-card-message">{item.text}</span>
+        <span className="history-card-reply">Đã trả lời: {replyText}</span>
+      </span>
+    </button>
+  );
+}
+
+function HistoryChatSheet({
+  item,
+  onClose,
+}: {
+  item: RideHistoryItem;
+  onClose: () => void;
+}) {
+  const replyText = item.replyText || 'Chưa lưu nội dung trả lời';
+  return (
+    <div className="modal-backdrop chat-backdrop" role="presentation" onClick={onClose}>
+      <section className="history-chat-sheet" role="dialog" aria-modal="true" aria-label="Tin nhắn đã nhận" onClick={(event) => event.stopPropagation()}>
+        <header className="history-chat-header">
+          <button className="icon-button" type="button" aria-label="Đóng tin nhắn" onClick={onClose}>
+            <X size={20} />
+          </button>
+          <div className="history-chat-title">
+            <strong>{item.senderName || 'Khách Zalo'}</strong>
+            <span>{item.conversationTitle}</span>
+          </div>
+        </header>
+        <div className="history-chat-body">
+          <time>{formatShortDateTime(item.messageCreatedAt || item.createdAt)}</time>
+          <div className="chat-bubble incoming">
+            <p>{item.text}</p>
+            <small>{item.senderName || 'Khách Zalo'}</small>
+          </div>
+          <div className="chat-bubble outgoing">
+            <p>{replyText}</p>
+            <small>Bạn đã trả lời</small>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function SettingSwitchRow({
   infoText,
   onValueChange,
@@ -2573,6 +2682,18 @@ function formatDate(value?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Không có';
   return date.toLocaleDateString('vi-VN');
+}
+
+function formatShortDateTime(value?: string) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('vi-VN', {
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    month: '2-digit',
+  });
 }
 
 function normalizeQrSource(value?: string) {

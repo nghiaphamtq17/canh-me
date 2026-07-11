@@ -48,6 +48,9 @@ export class RideHistoryService {
           messageId: dto.messageId,
         },
         {
+          $set: {
+            replyText: dto.replyText || '',
+          },
           $setOnInsert: {
             userId: new Types.ObjectId(userId),
             messageId: dto.messageId,
@@ -56,6 +59,7 @@ export class RideHistoryService {
             senderName: dto.senderName || '',
             senderId: dto.senderId || '',
             text: dto.text,
+            replyText: dto.replyText || '',
             msgType: dto.msgType || '',
             messageCreatedAt: createdAt,
           },

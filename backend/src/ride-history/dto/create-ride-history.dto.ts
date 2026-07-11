@@ -23,6 +23,10 @@ export class CreateRideHistoryDto {
 
   @IsOptional()
   @IsString()
+  replyText?: string;
+
+  @IsOptional()
+  @IsString()
   msgType?: string;
 
   @IsOptional()
