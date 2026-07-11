@@ -18,6 +18,7 @@ import {
   UserCircle,
   X,
 } from 'lucide-react';
+import {usePathname, useRouter} from 'next/navigation';
 import {FormEvent, useEffect, useMemo, useRef, useState} from 'react';
 import {featuredPosts} from '@/lib/posts';
 
@@ -33,7 +34,7 @@ const CONTACT_PHONE_TEL = '+84823675541';
 const FACEBOOK_FANPAGE_URL = 'https://www.facebook.com/profile.php?id=61591553682945';
 const ZALO_CONTACT_URL = 'https://zalo.me/0823675541';
 
-type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
+export type TabKey = 'watch' | 'messages' | 'settings' | 'notifications' | 'account';
 type AuthMode = 'login' | 'register';
 type InstallPlatform = 'android' | 'ios' | 'other';
 type SettingsPage = 'home' | 'notifications' | 'filters' | 'quickActions' | 'autoReply';
@@ -187,6 +188,22 @@ const tabs: Array<{key: TabKey; label: string; icon: typeof Home}> = [
   {key: 'account', label: 'Tài khoản', icon: UserCircle},
 ];
 
+const appTabRoutes: Record<TabKey, string> = {
+  account: '/app/account',
+  messages: '/app/messages',
+  notifications: '/app/notifications',
+  settings: '/app/settings',
+  watch: '/app/watch',
+};
+
+function tabFromPath(pathname: string | null): TabKey {
+  const segment = (pathname || '').split('/').filter(Boolean)[1];
+  if (segment === 'messages' || segment === 'notifications' || segment === 'settings' || segment === 'account') {
+    return segment;
+  }
+  return 'watch';
+}
+
 function normalizeApiBaseUrl(value: string) {
   const trimmed = value.trim().replace(/\/+$/, '');
   if (typeof window === 'undefined') return trimmed;
@@ -207,17 +224,23 @@ function normalizeApiBaseUrl(value: string) {
 }
 
 type MobilePwaAppProps = {
+  appOnly?: boolean;
   initialAuthMode?: AuthMode;
   initialAuthScreenOpen?: boolean;
+  initialTab?: TabKey;
   landingOnly?: boolean;
 };
 
 export function MobilePwaApp({
+  appOnly = false,
   initialAuthMode = 'login',
   initialAuthScreenOpen = false,
+  initialTab = 'watch',
   landingOnly = false,
 }: MobilePwaAppProps = {}) {
-  const [activeTab, setActiveTab] = useState<TabKey>('watch');
+  const router = useRouter();
+  const pathname = usePathname();
+  const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [authMode, setAuthMode] = useState<AuthMode>(initialAuthMode);
   const [apiBaseUrl, setApiBaseUrl] = useState(DEFAULT_API_BASE_URL);
   const [token, setTokenState] = useState('');
@@ -253,6 +276,7 @@ export function MobilePwaApp({
   const [canPromptInstall, setCanPromptInstall] = useState(false);
   const [installHelpOpen, setInstallHelpOpen] = useState(false);
   const [authScreenOpen, setAuthScreenOpen] = useState(initialAuthScreenOpen);
+  const [bootstrapped, setBootstrapped] = useState(false);
   const autoSkipTimersRef = useRef<Record<string, number>>({});
   const deferredInstallPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
   const zaloAccountRef = useRef<ZaloAccount>(defaultZaloAccount);
@@ -314,6 +338,8 @@ export function MobilePwaApp({
         .catch(() => undefined);
     }
 
+    setBootstrapped(true);
+
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
       deferredInstallPromptRef.current = event as BeforeInstallPromptEvent;
@@ -332,6 +358,24 @@ export function MobilePwaApp({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
+
+  useEffect(() => {
+    if (!appOnly) return;
+    const nextTab = tabFromPath(pathname);
+    setActiveTab((current) => (current === nextTab ? current : nextTab));
+  }, [appOnly, pathname]);
+
+  useEffect(() => {
+    if (appOnly && bootstrapped && !token) {
+      router.replace('/login');
+    }
+  }, [appOnly, bootstrapped, router, token]);
+
+  useEffect(() => {
+    if (!appOnly && !landingOnly && authScreenOpen && bootstrapped && loggedIn) {
+      router.replace(appTabRoutes.watch);
+    }
+  }, [appOnly, authScreenOpen, bootstrapped, landingOnly, loggedIn, router]);
 
   useEffect(() => {
     if (activeTab === 'messages' && messageSubTab === 'history' && token && canUseApp) {
@@ -544,6 +588,13 @@ export function MobilePwaApp({
     window.setTimeout(() => setToast(''), 2800);
   }
 
+  function navigateToTab(tab: TabKey, options: {replace?: boolean} = {}) {
+    setActiveTab(tab);
+    if (!appOnly) return;
+    if (options.replace) router.replace(appTabRoutes[tab]);
+    else router.push(appTabRoutes[tab]);
+  }
+
   function dismissInstallHint() {
     setInstallDismissed(true);
     localStorage.setItem(INSTALL_HINT_DISMISSED_KEY, 'true');
@@ -650,7 +701,7 @@ export function MobilePwaApp({
       setToken(nextToken);
       if (data.user) setUser(data.user);
       await loadDashboard(nextToken);
-      setActiveTab('watch');
+      router.replace(appTabRoutes.watch);
       notify(authMode === 'register' ? 'Đã tạo tài khoản.' : 'Đã đăng nhập.');
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Không đăng nhập được.');
@@ -896,7 +947,7 @@ export function MobilePwaApp({
           setZaloStatus('idle');
           setGroups([]);
           setMessages([]);
-          setActiveTab('watch');
+          navigateToTab('watch', {replace: true});
           setLinkStatus('Phiên Zalo đã mất. Vui lòng liên kết lại để xác nhận tin.');
         }
         notify(messageText);
@@ -937,6 +988,17 @@ export function MobilePwaApp({
   }
 
   if (!loggedIn) {
+    if (appOnly) {
+      return (
+        <div className="phone-frame">
+          <div className="loading">
+            <Loader2 className="spin-icon" size={36} />
+            <span>Đang kiểm tra đăng nhập...</span>
+          </div>
+        </div>
+      );
+    }
+
     if (!authScreenOpen || landingOnly) {
       return (
         <LandingPage
@@ -1001,8 +1063,8 @@ export function MobilePwaApp({
             qrCode={qrCode}
             qrImage={qrImage}
             zaloStatus={zaloStatus}
-            onOpenAccount={() => setActiveTab('account')}
-            onOpenMessages={() => setActiveTab('messages')}
+            onOpenAccount={() => navigateToTab('account')}
+            onOpenMessages={() => navigateToTab('messages')}
             onStartLink={startLinkFlow}
             autoSkipDeadlines={autoSkipDeadlines}
             onHandleMessage={markMessageHandled}
@@ -1022,8 +1084,8 @@ export function MobilePwaApp({
             searchValue={messageSearch}
             onMessageSubTabChange={setMessageSubTab}
             onOpenHistoryChat={setSelectedRideHistory}
-            onOpenAccount={() => setActiveTab('account')}
-            onOpenWatch={() => setActiveTab('watch')}
+            onOpenAccount={() => navigateToTab('account')}
+            onOpenWatch={() => navigateToTab('watch')}
             onSearchChange={setMessageSearch}
             onToggleGroup={toggleGroupWatching}
           />
@@ -1063,6 +1125,7 @@ export function MobilePwaApp({
               setToken('');
               setUser(null);
               setLinkedState(false);
+              router.replace('/login');
               notify('Đã đăng xuất.');
             }}
             onSelectPlan={setSelectedPlan}
@@ -1089,7 +1152,7 @@ export function MobilePwaApp({
               className={`tab-button ${activeTab === tab.key ? 'active' : ''}`}
               title={tab.label}
               type="button"
-              onClick={() => setActiveTab(tab.key)}>
+              onClick={() => navigateToTab(tab.key)}>
               <span className="nav-icon-wrap">
                 <Icon size={24} />
                 {badge > 0 && <span className="nav-badge">{badge}</span>}
