@@ -27,6 +27,7 @@ const TOKEN_KEY = 'canh-me-next-token';
 const API_BASE_KEY = 'canh-me-next-api-base';
 const LINKED_KEY = 'canh-me-next-linked';
 const ACTIVE_ZALO_ACCOUNT_KEY = 'canh-me-next-active-zalo-account';
+const HANDLED_MESSAGE_IDS_KEY = 'canh-me-next-handled-message-ids';
 const INSTALL_HINT_DISMISSED_KEY = 'canh-me-next-shortcut-icon-dismissed';
 const CONTACT_PHONE = '0823675541';
 const CONTACT_PHONE_DISPLAY = '0823 675 541';
@@ -125,6 +126,7 @@ type AppSessionCache = {
   rideHistoryLoaded: boolean;
   token: string;
   groups: ZaloGroup[];
+  handledMessageIds: Set<string>;
   linked: boolean;
   messages: ZaloMessage[];
   paymentConfig: PaymentConfig;
@@ -141,6 +143,7 @@ const appSessionCache: AppSessionCache = {
   rideHistoryLoaded: false,
   token: '',
   groups: [],
+  handledMessageIds: new Set(),
   linked: false,
   messages: [],
   paymentConfig: {},
@@ -308,7 +311,7 @@ export function MobilePwaApp({
   const [autoReplyExpanded, setAutoReplyExpanded] = useState(false);
   const [messageSubTab, setMessageSubTab] = useState<'all' | 'watching' | 'history'>('all');
   const [messageSearch, setMessageSearch] = useState('');
-  const [handledMessageIds, setHandledMessageIds] = useState<Set<string>>(new Set());
+  const [handledMessageIds, setHandledMessageIds] = useState<Set<string>>(() => new Set(appSessionCache.handledMessageIds));
   const [pendingReplyIds, setPendingReplyIds] = useState<Set<string>>(new Set());
   const [autoSkipDeadlines, setAutoSkipDeadlines] = useState<Record<string, number>>({});
   const [installPlatform, setInstallPlatform] = useState<InstallPlatform>('other');
@@ -352,6 +355,7 @@ export function MobilePwaApp({
 
   useEffect(() => {
     appSessionCache.groups = groups;
+    appSessionCache.handledMessageIds = handledMessageIds;
     appSessionCache.linked = linked;
     appSessionCache.messages = messages;
     appSessionCache.paymentConfig = paymentConfig;
@@ -361,7 +365,7 @@ export function MobilePwaApp({
     appSessionCache.user = user;
     appSessionCache.zaloAccount = zaloAccount;
     appSessionCache.zaloStatus = zaloStatus;
-  }, [groups, linked, messages, paymentConfig, plans, rideHistory, settings, user, zaloAccount, zaloStatus]);
+  }, [groups, handledMessageIds, linked, messages, paymentConfig, plans, rideHistory, settings, user, zaloAccount, zaloStatus]);
 
   useEffect(() => {
     const nextApiBaseUrl = normalizeApiBaseUrl(localStorage.getItem(API_BASE_KEY) || DEFAULT_API_BASE_URL);
@@ -371,6 +375,7 @@ export function MobilePwaApp({
     const savedToken = localStorage.getItem(TOKEN_KEY) || '';
     setTokenState(savedToken);
     setAuthScreenOpen(Boolean(savedToken) || initialAuthScreenOpen);
+    mergeHandledMessageIds(readStoredHandledMessageIds());
     if (!appSessionCache.dashboardLoaded) setLinked(false);
     const savedZaloAccount = appSessionCache.zaloAccount || readSavedZaloAccount();
     setZaloAccountState(savedZaloAccount);
@@ -426,10 +431,10 @@ export function MobilePwaApp({
   }, [appOnly, bootstrapped, router, token]);
 
   useEffect(() => {
-    if (!appOnly && !landingOnly && authScreenOpen && bootstrapped && loggedIn) {
+    if (!appOnly && !landingOnly && initialAuthScreenOpen && authScreenOpen && bootstrapped && loggedIn) {
       router.replace(appTabRoutes.watch);
     }
-  }, [appOnly, authScreenOpen, bootstrapped, landingOnly, loggedIn, router]);
+  }, [appOnly, authScreenOpen, bootstrapped, initialAuthScreenOpen, landingOnly, loggedIn, router]);
 
   useEffect(() => {
     if (activeTab === 'messages' && messageSubTab === 'history' && token && canUseApp && !appSessionCache.rideHistoryLoaded) {
@@ -437,6 +442,11 @@ export function MobilePwaApp({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, canUseApp, messageSubTab, token]);
+
+  useEffect(() => {
+    mergeHandledMessageIds(rideHistory.map((item) => item.messageId), true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rideHistory]);
 
   useEffect(() => {
     if (!token || !canUseApp) return;
@@ -519,21 +529,62 @@ export function MobilePwaApp({
     if (appSessionCache.token && appSessionCache.token !== value) {
       appSessionCache.dashboardLoaded = false;
       appSessionCache.rideHistoryLoaded = false;
+      appSessionCache.handledMessageIds = new Set();
+      localStorage.removeItem(HANDLED_MESSAGE_IDS_KEY);
     }
     if (!value) {
       appSessionCache.dashboardLoaded = false;
       appSessionCache.rideHistoryLoaded = false;
       appSessionCache.token = '';
       appSessionCache.groups = [];
+      appSessionCache.handledMessageIds = new Set();
       appSessionCache.linked = false;
       appSessionCache.messages = [];
       appSessionCache.rideHistory = [];
       appSessionCache.user = null;
       appSessionCache.zaloStatus = 'idle';
+      localStorage.removeItem(HANDLED_MESSAGE_IDS_KEY);
     }
     setTokenState(value);
     if (value) localStorage.setItem(TOKEN_KEY, value);
     else localStorage.removeItem(TOKEN_KEY);
+  }
+
+  function readStoredHandledMessageIds() {
+    try {
+      const raw = localStorage.getItem(HANDLED_MESSAGE_IDS_KEY);
+      const ids = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(ids) ? ids.map(String).filter(Boolean) : []);
+    } catch {
+      return new Set<string>();
+    }
+  }
+
+  function persistHandledMessageIds(ids: Set<string>) {
+    const cappedIds = Array.from(ids).filter(Boolean).slice(-800);
+    localStorage.setItem(HANDLED_MESSAGE_IDS_KEY, JSON.stringify(cappedIds));
+  }
+
+  function mergeHandledMessageIds(ids: Iterable<string>, persist = false) {
+    const cleanIds = Array.from(ids).map(String).filter(Boolean);
+    if (!cleanIds.length) return;
+    setHandledMessageIds((current) => {
+      const next = new Set(current);
+      cleanIds.forEach((id) => next.add(id));
+      appSessionCache.handledMessageIds = next;
+      if (persist) persistHandledMessageIds(next);
+      return next;
+    });
+  }
+
+  function forgetHandledMessageId(id: string) {
+    setHandledMessageIds((current) => {
+      const next = new Set(current);
+      next.delete(id);
+      appSessionCache.handledMessageIds = next;
+      persistHandledMessageIds(next);
+      return next;
+    });
   }
 
   function setLinkedState(value: boolean) {
@@ -599,6 +650,8 @@ export function MobilePwaApp({
         setGroups([]);
         setMessages([]);
         setHandledMessageIds(new Set());
+        appSessionCache.handledMessageIds = new Set();
+        localStorage.removeItem(HANDLED_MESSAGE_IDS_KEY);
         setPendingReplyIds(new Set());
         setAutoSkipDeadlines({});
         Object.values(autoSkipTimersRef.current).forEach((timer) => window.clearTimeout(timer));
@@ -829,7 +882,9 @@ export function MobilePwaApp({
   async function loadRideHistory(authToken = token) {
     if (!authToken) return;
     const data = await apiFetch<{items?: RideHistoryItem[]}>('/ride-history?limit=50', {}, authToken).catch(() => ({items: []}));
-    setRideHistory(Array.isArray(data.items) ? data.items : []);
+    const items = Array.isArray(data.items) ? data.items : [];
+    setRideHistory(items);
+    mergeHandledMessageIds(items.map((item) => item.messageId), true);
     appSessionCache.rideHistoryLoaded = true;
   }
 
@@ -968,7 +1023,7 @@ export function MobilePwaApp({
         next.delete(message.id);
         return next;
       });
-      setHandledMessageIds((current) => new Set(current).add(message.id));
+      mergeHandledMessageIds([message.id], true);
       setAutoSkipDeadlines((current) => {
         const next = {...current};
         delete next[message.id];
@@ -980,7 +1035,7 @@ export function MobilePwaApp({
 
   async function markMessageHandled(message: ZaloMessage, action: 'take' | 'skip') {
     clearAutoSkipTimer(message.id);
-    setHandledMessageIds((current) => new Set(current).add(message.id));
+    mergeHandledMessageIds([message.id]);
     if (action === 'take') {
       setPendingReplyIds((current) => new Set(current).add(message.id));
       notify('Đang xác nhận...');
@@ -998,6 +1053,7 @@ export function MobilePwaApp({
             text: settings.replyTemplate,
           }),
         });
+        mergeHandledMessageIds([message.id], true);
         const postReplyResults = await Promise.allSettled([
           consumeUsage(message.id),
           saveRideHistory(message),
@@ -1019,11 +1075,7 @@ export function MobilePwaApp({
           next.delete(message.id);
           return next;
         });
-        setHandledMessageIds((current) => {
-          const next = new Set(current);
-          next.delete(message.id);
-          return next;
-        });
+        forgetHandledMessageId(message.id);
         scheduleAutoSkip(message);
         const messageText = error instanceof Error ? error.message : 'Không xác nhận được tin.';
         if (messageText.toLowerCase().includes('chưa đăng nhập zalo')) {
@@ -1038,6 +1090,7 @@ export function MobilePwaApp({
       }
       return;
     }
+    mergeHandledMessageIds([message.id], true);
     notify('Đã bỏ qua tin này.');
   }
 
