@@ -134,6 +134,7 @@ const SPLASH_MIN_DURATION_MS = 1800;
 const STORAGE_KEYS = {
   auth: 'canh_me.auth_session',
   settings: 'canh_me.settings',
+  handledMessageIds: 'canh_me.handled_message_ids',
   watchingIds: 'canh_me.watching_ids',
   zaloCredentials: 'canh_me.zalo_credentials',
 };
@@ -241,6 +242,10 @@ async function removeStored(key: string) {
   await CanhMeNotifications.remove(key);
 }
 
+function capHandledMessageIds(ids: Iterable<string>) {
+  return Array.from(ids).map(String).filter(Boolean).slice(-800);
+}
+
 function App() {
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
   const [storageLoaded, setStorageLoaded] = useState(false);
@@ -330,6 +335,8 @@ function App() {
     Record<string, ReturnType<typeof setTimeout>>
   >({});
   const messagesRef = useRef<ZaloMessage[]>([]);
+  const messagesSubTabRef = useRef<MessagesSubTab>('all');
+  const rideHistoryPageRef = useRef(1);
   const replyTemplateRef = useRef(replyTemplate);
   const syncedSettingsTokenRef = useRef<string | null>(null);
   const syncedUserTokenRef = useRef<string | null>(null);
@@ -392,20 +399,22 @@ function App() {
       Promise.all([
         loadJson<AuthSession>(STORAGE_KEYS.auth),
         loadJson<StoredSettings>(STORAGE_KEYS.settings),
+        loadJson<string[]>(STORAGE_KEYS.handledMessageIds),
         loadJson<string[]>(STORAGE_KEYS.watchingIds),
         loadJson<Record<string, unknown>>(STORAGE_KEYS.zaloCredentials),
       ]),
       minimumSplash,
     ])
-      .then(([[storedAuth, storedSettings, storedWatchingIds, storedZalo]]) => {
+      .then(([[storedAuth, storedSettings, storedHandledIds, storedWatchingIds, storedZalo]]) => {
         return [
           storedAuth,
           storedSettings,
+          storedHandledIds,
           storedWatchingIds,
           storedZalo,
         ] as const;
       })
-      .then(([storedAuth, storedSettings, storedWatchingIds, storedZalo]) => {
+      .then(([storedAuth, storedSettings, storedHandledIds, storedWatchingIds, storedZalo]) => {
         if (!mounted) return;
         if (storedAuth) setAuthSession(storedAuth);
         if (storedSettings) {
@@ -452,6 +461,9 @@ function App() {
         }
         if (storedWatchingIds) {
           watchingIdsRef.current = new Set(storedWatchingIds);
+        }
+        if (storedHandledIds) {
+          setHandledMessageIds(new Set(capHandledMessageIds(storedHandledIds)));
         }
         if (storedZalo) {
           setZaloCredentials(storedZalo);
@@ -558,6 +570,14 @@ function App() {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    messagesSubTabRef.current = messagesSubTab;
+  }, [messagesSubTab]);
+
+  useEffect(() => {
+    rideHistoryPageRef.current = rideHistoryPage;
+  }, [rideHistoryPage]);
 
   useEffect(() => {
     if (!authSession || tab !== 'messages' || messagesSubTab !== 'history') {
@@ -671,18 +691,36 @@ function App() {
     }
     if (event.type === 'reply:sent') {
       const messageId = String(payload.messageId || '');
+      const repliedMessage = messagesRef.current.find(item => item.id === messageId);
       clearAutoSkipTimer(messageId);
       setPendingReplyIds(current => {
         const next = new Set(current);
         next.delete(messageId);
         return next;
       });
-      setHandledMessageIds(current => {
-        const next = new Set(current);
-        next.add(messageId);
-        return next;
-      });
-      setQrStatus('Đã gửi phản hồi xác nhận.');
+      mergeHandledMessageIds([messageId], true);
+      if (repliedMessage) {
+        setRideHistory(current => {
+          if (current.some(item => item.id === repliedMessage.id)) return current;
+          return [repliedMessage, ...current].slice(0, 300);
+        });
+        Promise.allSettled([
+          consumeUsage(messageId),
+          saveRideHistoryToBackend(repliedMessage),
+        ])
+          .then(results => {
+            if (messagesSubTabRef.current === 'history') {
+              loadRideHistory(rideHistoryPageRef.current);
+            }
+            if (results.some(result => result.status === 'rejected')) {
+              setQrStatus(
+                '\u0110\u00e3 g\u1eedi ph\u1ea3n h\u1ed3i, nh\u01b0ng ch\u01b0a l\u01b0u \u0111\u01b0\u1ee3c l\u1ecbch s\u1eed ho\u1eb7c l\u01b0\u1ee3t d\u00f9ng.',
+              );
+            }
+          })
+          .catch(() => {});
+      }
+      setQrStatus('\u0110\u00e3 g\u1eedi ph\u1ea3n h\u1ed3i x\u00e1c nh\u1eadn.');
     }
     if (event.type === 'command:error') {
       const error = payload.error as { message?: string } | undefined;
@@ -700,6 +738,7 @@ function App() {
           next.delete(messageId);
           return next;
         });
+        forgetHandledMessageId(messageId);
       }
     }
   }
@@ -724,6 +763,7 @@ function App() {
     autoSkipTimersRef.current = {};
     watchingIdsRef.current = new Set();
     notifiedMessageIdsRef.current = new Set();
+    removeStored(STORAGE_KEYS.handledMessageIds).catch(() => {});
     removeStored(STORAGE_KEYS.zaloCredentials).catch(() => {});
     removeStored(STORAGE_KEYS.watchingIds).catch(() => {});
     setQrStatus(status);
@@ -762,6 +802,32 @@ function App() {
         item.id === group.id ? { ...item, isWatching: value } : item,
       ),
     );
+  }
+
+  function persistHandledMessageIds(ids: Set<string>) {
+    saveJson(STORAGE_KEYS.handledMessageIds, capHandledMessageIds(ids)).catch(
+      () => {},
+    );
+  }
+
+  function mergeHandledMessageIds(ids: Iterable<string>, persist = false) {
+    const cleanIds = Array.from(ids).map(String).filter(Boolean);
+    if (!cleanIds.length) return;
+    setHandledMessageIds(current => {
+      const next = new Set(current);
+      cleanIds.forEach(id => next.add(id));
+      if (persist) persistHandledMessageIds(next);
+      return next;
+    });
+  }
+
+  function forgetHandledMessageId(id: string) {
+    setHandledMessageIds(current => {
+      const next = new Set(current);
+      next.delete(id);
+      persistHandledMessageIds(next);
+      return next;
+    });
   }
 
   const watchedGroups = useMemo(
@@ -886,12 +952,7 @@ function App() {
           next.delete(message.id);
           return next;
         });
-        setHandledMessageIds(current => {
-          if (current.has(message.id)) return current;
-          const next = new Set(current);
-          next.add(message.id);
-          return next;
-        });
+        mergeHandledMessageIds([message.id], true);
         setAutoSkipDeadlines(current => {
           if (!current[message.id]) return current;
           const next = { ...current };
@@ -978,46 +1039,17 @@ function App() {
         next.add(message.id);
         return next;
       });
-      try {
-        await consumeUsage(message.id);
-      } catch (error) {
-        setQrStatus(String(error instanceof Error ? error.message : error));
-        setPendingReplyIds(current => {
-          const next = new Set(current);
-          next.delete(message.id);
-          return next;
-        });
-        return;
-      }
-      setRideHistory(current => {
-        if (current.some(item => item.id === message.id)) return current;
-        return [message, ...current].slice(0, 300);
-      });
-      saveRideHistoryToBackend(message)
-        .then(() => {
-          if (messagesSubTab === 'history') {
-            loadRideHistory(rideHistoryPage);
-          }
-        })
-        .catch(error => {
-          setQrStatus(
-            `Không lưu được lịch sử nhận: ${String(error?.message || error)}`,
-          );
-        });
       sendCommand('message:reply', {
         messageId: message.id,
         conversationId: message.conversationId,
+        conversationType: message.conversationType,
         text: replyTemplateRef.current,
         quoteData: message.quoteData,
       });
       return;
     }
 
-    setHandledMessageIds(current => {
-      const next = new Set(current);
-      next.add(message.id);
-      return next;
-    });
+    mergeHandledMessageIds([message.id], true);
   }
 
   function normalizeKeywords(
@@ -1403,7 +1435,12 @@ function App() {
       const payload = data as RideHistoryPage & {
         items: Array<Record<string, unknown>>;
       };
-      setRideHistory(payload.items.map(mapRideHistoryItem));
+      const items = payload.items.map(mapRideHistoryItem);
+      setRideHistory(items);
+      mergeHandledMessageIds(
+        items.map(item => item.id),
+        true,
+      );
       setRideHistoryPage(payload.page);
       setRideHistoryTotalPages(payload.totalPages);
       setRideHistoryTotal(payload.total);

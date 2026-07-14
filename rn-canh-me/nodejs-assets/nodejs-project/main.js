@@ -217,13 +217,15 @@ function parseContentText(content, msgType = '') {
 
 function normalizeZaloMessage(message) {
   const data = message?.data || message || {};
-  const threadId = String(message?.threadId || data.idTo || data.uidFrom || '');
+  const isGroup = Number(message?.type) === ThreadType.Group;
+  const threadId = String(message?.threadId || (isGroup ? data.idTo : data.uidFrom || data.idTo) || '');
   const msgType = String(data.msgType || data.msg_type || '');
   const text = parseContentText(data.content, msgType);
   return {
     id: String(data.msgId || data.cliMsgId || data.msgId2 || `${threadId}-${Date.now()}`),
     conversationId: threadId,
-    conversationTitle: Number(message?.type) === 1 ? getGroupTitle(threadId) : data.dName || threadId,
+    conversationTitle: isGroup ? getGroupTitle(threadId) : data.dName || threadId,
+    conversationType: isGroup ? 'group' : 'user',
     text,
     msgType,
     senderId: String(data.uidFrom || ''),
@@ -253,7 +255,7 @@ function createZaloClient() {
   });
 }
 
-async function replyToMessage({messageId, conversationId, text, quoteData}) {
+async function replyToMessage({messageId, conversationId, conversationType, text, quoteData}) {
   if (!api) throw new Error('Chưa đăng nhập Zalo.');
   const trimmedText = String(text || '').trim();
   const threadId = String(conversationId || '').trim();
@@ -270,11 +272,20 @@ async function replyToMessage({messageId, conversationId, text, quoteData}) {
   sendLog('reply:start', {
     messageId,
     conversationId: threadId,
+    conversationType,
     hasQuote: Boolean(quoteData?.msgId),
   });
-  const result = await api.sendMessage(payload, threadId, ThreadType.Group);
+  const threadType =
+    conversationType === 'user'
+      ? ThreadType.User
+      : conversationType === 'group'
+        ? ThreadType.Group
+        : loginState.groups.some(group => String(group.id) === threadId)
+          ? ThreadType.Group
+          : ThreadType.User;
+  const result = await api.sendMessage(payload, threadId, threadType);
   sendLog('reply:done', {messageId, conversationId: threadId});
-  send('reply:sent', {messageId, conversationId: threadId, result});
+  send('reply:sent', {messageId, conversationId: threadId, threadType, result});
 }
 
 async function loginQr() {

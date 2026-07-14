@@ -14,6 +14,7 @@ export type ZaloMessage = {
   id: string;
   conversationId: string;
   conversationTitle: string;
+  conversationType?: 'group' | 'user';
   senderId?: string;
   senderName?: string;
   msgType?: string;

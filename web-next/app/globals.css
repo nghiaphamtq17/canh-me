@@ -581,10 +581,61 @@ button {
   max-width: 980px;
 }
 
+.landing-video-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.landing-video-card {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--landing-line);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 18px 44px rgba(0, 61, 160, 0.07);
+}
+
+.landing-video-card video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  max-height: 560px;
+  border: 1px solid #d7e8ff;
+  border-radius: 12px;
+  background: #07162f;
+  object-fit: contain;
+}
+
+.landing-video-copy {
+  display: grid;
+  gap: 8px;
+}
+
+.landing-video-copy span,
+.landing-video-placeholder span {
+  color: var(--landing-blue);
+  font-size: 12px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.landing-video-copy h3 {
+  color: var(--landing-ink);
+  font-size: 22px;
+}
+
+.landing-video-copy p {
+  color: var(--landing-muted);
+  line-height: 1.6;
+}
+
 .landing-video-placeholder {
   display: grid;
   place-items: center;
-  min-height: 360px;
+  min-height: 100%;
   border: 2px dashed #9cc8ff;
   border-radius: 18px;
   color: var(--landing-muted);
@@ -607,6 +658,13 @@ button {
 
 .landing-video-placeholder span {
   max-width: 420px;
+  line-height: 1.6;
+}
+
+.landing-video-placeholder small {
+  max-width: 360px;
+  color: var(--landing-muted);
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -2669,6 +2727,10 @@ h3 {
     gap: 14px;
   }
 
+  .landing-video-grid {
+    grid-template-columns: 1fr;
+  }
+
   .landing-visual-grid img {
     aspect-ratio: 16 / 10.5;
   }
@@ -2679,6 +2741,11 @@ h3 {
 
   .landing-video-placeholder {
     min-height: 240px;
+    border-radius: 10px;
+  }
+
+  .landing-video-card video {
+    max-height: 520px;
     border-radius: 10px;
   }
 
@@ -3391,4 +3458,21 @@ main::-webkit-scrollbar {
   h1 {
     font-size: 32px;
   }
+}
+
+html,
+body {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: pan-x pan-y;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px !important;
+}
+
+textarea {
+  resize: none;
 }

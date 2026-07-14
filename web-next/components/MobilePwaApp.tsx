@@ -1578,14 +1578,30 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
 
         <section className="landing-section landing-video-guide" id="video-guide">
           <div className="landing-section-head">
-            <h2>Video hướng dẫn</h2>
-            <p>Phần này đang để trống để bạn tự thêm video hướng dẫn sau.</p>
+            <h2>{'Video h\u01b0\u1edbng d\u1eabn'}</h2>
+            <p>{'Xem nhanh c\u00e1ch th\u00eam Zalo Nhanh ra m\u00e0n h\u00ecnh ch\u00ednh \u0111\u1ec3 m\u1edf nh\u01b0 app, kh\u00f4ng c\u1ea7n c\u1eeda h\u00e0ng \u1ee9ng d\u1ee5ng.'}</p>
           </div>
-          <div className="landing-video-placeholder" aria-label="Khung trống để thêm video hướng dẫn">
-            <div>
-              <strong>Chưa thêm video</strong>
-              <span>Ghi chú: bạn sẽ tự bổ sung video hướng dẫn vào khu vực này.</span>
-            </div>
+          <div className="landing-video-grid">
+            <article className="landing-video-card">
+              <div className="landing-video-copy">
+                <span>iPhone / iOS</span>
+                <h3>{'Th\u00eam l\u1ed1i t\u1eaft Zalo Nhanh'}</h3>
+                <p>{'M\u1edf website b\u1eb1ng Safari, b\u1ea5m Chia s\u1ebb, ch\u1ecdn Th\u00eam v\u00e0o M\u00e0n h\u00ecnh ch\u00ednh r\u1ed3i m\u1edf l\u1ea1i t\u1eeb icon.'}</p>
+              </div>
+              <video controls preload="metadata" playsInline poster="/icons/icon-512.png">
+                <source src="/video/tutorial.mp4" type="video/mp4" />
+                {'Tr\u00ecnh duy\u1ec7t c\u1ee7a b\u1ea1n ch\u01b0a h\u1ed7 tr\u1ee3 ph\u00e1t video.'}
+              </video>
+            </article>
+            <article className="landing-video-card empty">
+              <div className="landing-video-placeholder" aria-label={'Khung tr\u1ed1ng \u0111\u1ec3 th\u00eam video Android'}>
+                <div>
+                  <span>Android</span>
+                  <strong>{'Ch\u01b0a th\u00eam video'}</strong>
+                  <small>{'\u00d4 n\u00e0y \u0111\u1ec3 tr\u1ed1ng \u0111\u1ec3 b\u1ed5 sung video h\u01b0\u1edbng d\u1eabn Android sau.'}</small>
+                </div>
+              </div>
+            </article>
           </div>
         </section>
 
