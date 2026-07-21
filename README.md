@@ -217,6 +217,22 @@ pnpm build
 - PWA iOS không có quyền lắng nghe thông báo hệ thống như app native.
 - Google Play và App Store đều có review policy; App Store thường chặt hơn với thanh toán ngoài/IAP.
 
+## Những Thay Đổi Đã Làm Gần Đây
+
+- Web Next đã tách rõ trang public/home, trang `/login` và các route app sau đăng nhập để tránh ảnh hưởng SEO của trang chủ.
+- Trang `/login` vẫn tự chuyển vào app nếu user đã đăng nhập, nhưng trang chủ public không còn tự redirect user đã login.
+- Đã bỏ service worker/cơ chế cache PWA cũ gây giữ UI cũ trên browser sau deploy.
+- Đã bổ sung cơ chế lưu `handledMessageIds` trên web để tin nhắn đã chấp nhận/bỏ qua không hiện lại sau khi reload.
+- Tab tin nhắn/hội thoại trên web được chỉnh theo hướng giữ dữ liệu trong phiên, chỉ tải lại khi reload toàn bộ web.
+- Khi trả lời tin nhắn Zalo, web ưu tiên mở luồng hội thoại trực tiếp thay vì modal riêng.
+- Android đã được đồng bộ logic mới với web: lưu tin nhắn đã xử lý, phân biệt hội thoại nhóm/user và reply đúng loại cuộc trò chuyện.
+- UI web đã được chỉnh để giảm padding/radius ở phần tin nhắn, giữ phần filter/tìm kiếm luôn hiển thị và cải thiện trải nghiệm mobile.
+- Web đã chặn tự zoom khi focus input trên mobile bằng viewport scale và font input tối thiểu 16px.
+- Landing page đã thêm khu vực video hướng dẫn cài đặt lối tắt iOS từ `web-next/public/video/tutorial.mp4`; ô video Android đang để trống để bổ sung sau.
+- Thương hiệu trên web/app được chuẩn hóa theo tên `Zalo Nhanh`; các nút CTA được đổi sang tiếng Việt như `Dùng thử`.
+- Đã thêm thông tin liên hệ fanpage và số điện thoại/Zalo vào web.
+- Đã rà soát định hướng thanh toán App Store/Google Play: nếu bán gói số trong app store build thì cần dùng IAP, backend cần xác minh giao dịch và đồng bộ quyền gói.
+
 ## TODO
 
 - [ ] Hoàn thiện quyết định phát hành: store build, private APK/TestFlight hay PWA.
