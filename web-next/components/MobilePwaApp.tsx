@@ -1398,12 +1398,12 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           <strong>Zalo Nhanh</strong>
         </a>
         <nav>
-          <a href="#problem">Vấn đề</a>
-          <a href="#features">Tính năng</a>
-          <a href="#workflow">Quy trình</a>
-          <a href="#pricing">Gói dùng</a>
-          <a href="#blog">Bài viết</a>
-          <a href="#contact">Liên hệ</a>
+          <a href="/gioi-thieu">Giới thiệu</a>
+          <a href="/tinh-nang">Tính năng</a>
+          <a href="/huong-dan">Hướng dẫn</a>
+          <a href="/bang-gia">Gói dùng</a>
+          <a href="/bai-viet">Bài viết</a>
+          <a href="/lien-he">Liên hệ</a>
         </nav>
         <div className="landing-nav-actions">
           <a
@@ -1445,7 +1445,7 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
                 }}>
                 Đăng ký dùng thử
               </a>
-              <a className="landing-secondary" href="#features">
+              <a className="landing-secondary" href="/huong-dan">
                 Xem cách hoạt động
               </a>
             </div>
@@ -1719,8 +1719,11 @@ function LandingPage({onLogin, onRegister}: {onLogin: () => void; onRegister: ()
           <span>Giải pháp canh tin Zalo, lọc tin đặt xe và phản hồi nhanh cho dịch vụ xe.</span>
         </div>
         <nav>
-          <a href="#top">Cổng tài xế</a>
-          <a href="#contact">Hỗ trợ</a>
+          <a href="/gioi-thieu">Giới thiệu</a>
+          <a href="/tinh-nang">Tính năng</a>
+          <a href="/huong-dan">Hướng dẫn</a>
+          <a href="/bang-gia">Bảng giá</a>
+          <a href="/lien-he">Hỗ trợ</a>
           <a href={ZALO_CONTACT_URL} target="_blank" rel="noreferrer">
             Zalo {CONTACT_PHONE_DISPLAY}
           </a>

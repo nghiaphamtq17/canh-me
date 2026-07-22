@@ -1058,6 +1058,36 @@ button {
   line-height: 1.75;
 }
 
+.article-body ul {
+  display: grid;
+  gap: 10px;
+  padding-left: 22px;
+  margin: 0;
+  color: #334155;
+  font-size: 17px;
+  line-height: 1.65;
+}
+
+.seo-page-footer {
+  display: grid;
+  gap: 22px;
+  margin-top: 44px;
+  padding-top: 28px;
+  border-top: 1px solid #d8e2ee;
+}
+
+.seo-page-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.seo-page-footer nav a {
+  color: var(--landing-blue);
+  font-weight: 900;
+  text-decoration: none;
+}
+
 .phone-frame {
   display: flex;
   flex-direction: column;
